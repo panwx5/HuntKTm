@@ -1627,7 +1627,8 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
             bbList.push_back(&BB);
         }
         SmallVector<Instruction *> toRemoveInstr;
-        for (auto BB = bbList.rbegin(); BB != bbList.rend(); ++BB) {
+        for (int i = static_cast<int>(bbList.size()) - 1; i >= 0; --i) {
+            BasicBlock *BB = bbList[i];
             for (auto it = BB->rbegin(); it != BB->rend(); ++it) {
                 Instruction *I = &*it;
                 if (isInstructionTriviallyDead(I)) {
