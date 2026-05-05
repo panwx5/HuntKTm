@@ -318,7 +318,7 @@ void StreamGraphMemNode::retriveMemcpyKind() {
     assert(call && "Call instruction should not be empty when retriving memcpy kind");
     auto kindArg = dyn_cast<ConstantInt>(call->getArgOperand(3));
     assert(kindArg && "Memcpy kind argument should be a constant integer");
-    memcpyKind = (enum cudaMemcpyKind)kindArg->getZExtValue();
+    memcpyKind = static_cast<int>(kindArg->getZExtValue());
 }
 
 void StreamGraphEdge::setSrc(StreamGraphNode *srcNode) {
@@ -1118,13 +1118,13 @@ void StreamGraph::printStreamGraph() {
                     const char *kindStr = nullptr;
                     CallInst *memoryCall = nullptr;
                     if (node->call) {
-                        kindStr = (memNode->memcpyKind == cudaMemcpyHostToDevice ? "cudaMemcpyAsync (H2D)" : "cudaMemcpyAsync (D2H)");
-                        memoryCall = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                        kindStr = (memNode->memcpyKind == 1 ? "cudaMemcpyAsync (H2D)" : "cudaMemcpyAsync (D2H)");
+                        memoryCall = (memNode->memcpyKind == 1 ? 
                             memNode->memoryObj->getMalloc() : memNode->memoryObj->getFree());
                     }
                     else {
-                        kindStr = (memNode->memcpyKind == cudaMemcpyHostToDevice ? "cudaMallocAsync" : "cudaFreeAsync");
-                        memoryCall = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                        kindStr = (memNode->memcpyKind == 1 ? "cudaMallocAsync" : "cudaFreeAsync");
+                        memoryCall = (memNode->memcpyKind == 1 ? 
                             memNode->memoryObj->getMalloc() : memNode->memoryObj->getFree());
                     }
                     assert(kindStr && memoryCall);
@@ -1241,11 +1241,11 @@ void StreamGraph::generateStreamGraphDotFile(std::string filename) {
                 std::string memoryOp, deltaMem, color;
                 assert(constSize && "Memory size is not constant");
                 if (call) {
-                    memoryOp = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                    memoryOp = (memNode->memcpyKind == 1 ? 
                         "cudaMemcpyAsync(H2D)" : "cudaMemcpyAsync(D2H)");
                 }
                 else {
-                    memoryOp = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                    memoryOp = (memNode->memcpyKind == 1 ? 
                         "cudaMallocAsync" : "cudaFreeAsync");
                 }
                 if (memNode->memNodeKind == CUDA_MALLOC || memNode->memNodeKind == CUDA_MALLOC_MEMCPY) {

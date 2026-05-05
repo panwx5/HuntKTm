@@ -343,7 +343,7 @@ void TaskAnalyzerPass::createCudaMemPoolCreateFunc(Module &M) {
 
     SmallVector<Type*, 2> cudaMemPoolCreateArgs = {memPoolStructPtTy, propsStructPtTy};
     FunctionType *cudaMemPoolCreateTy = FunctionType::get(retTy, cudaMemPoolCreateArgs, false);
-    cudaMemPoolCreateFunc = M.getOrInsertFunction("cudaMemPoolCreate", cudaMemPoolCreateTy);
+    hcMemPoolCreateFunc = M.getOrInsertFunction("cudaMemPoolCreate", cudaMemPoolCreateTy);
 }
 
 // Create function `cudaError_t cudaMemPoolSetAttribute(cudaMemPool_t memPool, enum cudaMemPoolAttr attr, void *value)`
@@ -360,7 +360,7 @@ void TaskAnalyzerPass::createCudaMemPoolSetAttribute(Module &M) {
 
     SmallVector<Type*, 3> cudaMemPoolSetAttributeArgs = {memPoolStructPtTy, intTy, voidPtrTy};
     FunctionType *cudaMemPoolSetAttributeTy = FunctionType::get(retTy, cudaMemPoolSetAttributeArgs, false);
-    cudaMemPoolSetAttributeFunc = M.getOrInsertFunction("cudaMemPoolSetAttribute", cudaMemPoolSetAttributeTy);
+    hcMemPoolSetAttributeFunc = M.getOrInsertFunction("cudaMemPoolSetAttribute", cudaMemPoolSetAttributeTy);
 }
 
 // Create function `cudaError_t cudaMemPoolMalloc(cudaMemPool_t memPool, void **ptr, size_t size)`
@@ -377,7 +377,7 @@ void TaskAnalyzerPass::createCudaMemPoolMalloc(Module &M) {
 
     SmallVector<Type*, 3> cudaMemPoolMallocArgs = {memPoolStructPtTy, voidPtrPtrTy, sizeTy};
     FunctionType *cudaMemPoolMallocTy = FunctionType::get(retTy, cudaMemPoolMallocArgs, false);
-    cudaMemPoolMallocFunc = M.getOrInsertFunction("cudaMemPoolMalloc", cudaMemPoolMallocTy);
+    hcMemPoolMallocFunc = M.getOrInsertFunction("cudaMemPoolMalloc", cudaMemPoolMallocTy);
 }
 
 // Create function `cudaError_t cudaStreamSetMemPool(cudaStream_t stream, cudaMemPool_t memPool)`
@@ -397,7 +397,7 @@ void TaskAnalyzerPass::createCudaStreamSetMemPool(Module &M) {
 
     SmallVector<Type*, 2> cudaStreamSetMemPoolArgs = {streamStructPtTy, memPoolStructPtTy};
     FunctionType *cudaStreamSetMemPoolTy = FunctionType::get(retTy, cudaStreamSetMemPoolArgs, false);
-    cudaStreamSetMemPoolFunc = M.getOrInsertFunction("cudaStreamSetMemPool", cudaStreamSetMemPoolTy);
+    hcStreamSetMemPoolFunc = M.getOrInsertFunction("cudaStreamSetMemPool", cudaStreamSetMemPoolTy);
 }
 
 /***********************************************************************************
@@ -478,22 +478,22 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         // dbgs() << "Warning: cudaSetDevice is used\n";
                     }
                     else if (huntktm::isCudaMallocLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaMemcpyAsyncLike(CI->getCalledFunction()->getName().str())) {
                         GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(4));
                         StreamGraphMemNode *node = new StreamGraphMemNode(CI, stream);
                         result.streamGraph.addNode(node);
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaMemcpyLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaMemsetLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaFreeLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaStreamCreateLike(CI->getCalledFunction()->getName().str())) {
                         result.hcStreamCreateCalls.push_back(CI);
@@ -522,10 +522,10 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         result.streamGraph.addNode(node);
                     }
                     else if (huntktm::isCudaDeviceSynchronizeLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaLaunchKernelLike(CI->getCalledFunction()->getName().str())) {
-                        result.hcRuntimeCalls.push_back(CI);
+                        result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isAnyCudaLike(CI->getCalledFunction()->getName().str())) {
                         // dbgs() << "Untracked CUDA call: " << CI->getCalledFunction()->getName() << "\n";
@@ -538,7 +538,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
     for (auto &invokeObj : result.kernelInvokeMap) {
         // dbgs() << "Kernel invoke: " << invokeObj.first->getCalledFunction()->getName() << "\n";
     }
-    for (auto *CI : result.hcRuntimeCalls) {
+    for (auto *CI : result.runtimeCalls) {
         // dbgs() << "CUDA call: " << CI->getCalledFunction()->getName() << "\n";
     }
     result.streamGraph.printStreamGraph();
@@ -789,8 +789,8 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
     CallInst *H2DMemcpyCall = nullptr;
     StreamGraphMemNode *H2DMemNode = nullptr;
     for (auto memcpy : memObj->getMemcpyList()) {
-        cudaMemcpyKind kind = (cudaMemcpyKind)dyn_cast<ConstantInt>(memcpy->getArgOperand(3))->getZExtValue();
-        if (kind == cudaMemcpyHostToDevice) {
+        int kind = static_cast<int>(dyn_cast<ConstantInt>(memcpy->getArgOperand(3))->getZExtValue());
+        if (kind == 1) {
             H2DMemcpyCall = memcpy;
             H2DMemNode = dyn_cast<StreamGraphMemNode>(result.streamGraph.getNode(H2DMemcpyCall));
             break;
@@ -846,7 +846,7 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
     else {
         H2DMemNode = new StreamGraphMemNode(nullptr, earliestNode->stream);
         H2DMemNode->setMemoryObj(memObj);
-        H2DMemNode->setMemcpyKind(cudaMemcpyHostToDevice);
+        H2DMemNode->setMemcpyKind(1);
         H2DMemNode->setMemNodeKind(CUDA_MALLOC);
         result.streamGraph.addNode(H2DMemNode);
         result.streamGraph.moveNodeBefore(H2DMemNode, earliestNode);
@@ -903,8 +903,8 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
             CallInst *mallocAsync = CallInst::Create(cudaMallocAsyncFunc, mallocAsyncArgs, "", insertPoint);
             malloc->replaceAllUsesWith(mallocAsync);
             memObj->setMalloc(mallocAsync);
-            result.hcRuntimeCalls.erase(std::remove(result.hcRuntimeCalls.begin(), result.hcRuntimeCalls.end(), malloc), result.hcRuntimeCalls.end());
-            result.hcRuntimeCalls.push_back(mallocAsync);
+            result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), malloc), result.runtimeCalls.end());
+            result.runtimeCalls.push_back(mallocAsync);
             malloc->eraseFromParent();
             // dbgs() << "Insert cudaMallocAsync: " << *mallocAsync << "\n";
         }
@@ -1000,8 +1000,8 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
     CallInst *D2HMemcpyCall = nullptr;
     StreamGraphMemNode *D2HMemNode = nullptr;
     for (auto memcpy : memObj->getMemcpyList()) {
-        cudaMemcpyKind kind = (cudaMemcpyKind)dyn_cast<ConstantInt>(memcpy->getArgOperand(3))->getZExtValue();
-        if (kind == cudaMemcpyDeviceToHost) {
+        int kind = static_cast<int>(dyn_cast<ConstantInt>(memcpy->getArgOperand(3))->getZExtValue());
+        if (kind == 2) {
             D2HMemcpyCall = memcpy;
             D2HMemNode = dyn_cast<StreamGraphMemNode>(result.streamGraph.getNode(D2HMemcpyCall));
             break;
@@ -1059,7 +1059,7 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
     else {
         D2HMemNode = new StreamGraphMemNode(nullptr, finalNode->stream);
         D2HMemNode->setMemoryObj(memObj);
-        D2HMemNode->setMemcpyKind(cudaMemcpyDeviceToHost);
+        D2HMemNode->setMemcpyKind(2);
         D2HMemNode->setMemNodeKind(CUDA_FREE);
         result.streamGraph.addNode(D2HMemNode);
         result.streamGraph.moveNodeAfter(D2HMemNode, finalNode);
@@ -1173,8 +1173,8 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
             CallInst *freeAsync = CallInst::Create(cudaFreeAsyncFunc, freeAsyncArgs, "", insertPoint);
             free->replaceAllUsesWith(freeAsync);
             memObj->setFree(freeAsync);
-            result.hcRuntimeCalls.erase(std::remove(result.hcRuntimeCalls.begin(), result.hcRuntimeCalls.end(), free), result.hcRuntimeCalls.end());
-            result.hcRuntimeCalls.push_back(freeAsync);
+            result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), free), result.runtimeCalls.end());
+            result.runtimeCalls.push_back(freeAsync);
             free->eraseFromParent();
             // dbgs() << "Insert cudaFreeAsync: " << *freeAsync << "\n";
         }
@@ -1237,7 +1237,7 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
     // dbgs() << "Begin to find the insert point\n";
     // Find an insert point which postdominates all malloc size and dominates all CUDA function calls except cudaMalloc
 
-    for (auto inst: result.hcRuntimeCalls) {
+    for (auto inst: result.runtimeCalls) {
         auto name = getDemangledName(inst->getCalledFunction()->getName().str());
         if (huntktm::isCudaStreamCreateLike(name) || huntktm::isCudaEventCreateLike(name)) {
             continue;
@@ -1539,7 +1539,7 @@ void TaskAnalyzerPass::insertFakeAddrLookup(Module &M)  {
     SmallVector<Instruction *> toErase;
     IRBuilder<> builder(M.getContext());
     std::set<Value *> visited;
-    SmallVector<CallInst *> potentialLazyCalls(result.hcRuntimeCalls.begin(), result.hcRuntimeCalls.end());
+    SmallVector<CallInst *> potentialLazyCalls(result.runtimeCalls.begin(), result.runtimeCalls.end());
     potentialLazyCalls.append(result.kernelInvokes.begin(), result.kernelInvokes.end());
     // @TODO: make sure all potential lazy calls are considered
     for (auto *CI : potentialLazyCalls) {

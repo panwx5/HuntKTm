@@ -171,7 +171,7 @@ struct StreamGraphNode {
 // If call is nullptr, it means that this node contains cudaMalloc/cudaFree only (depends on memcpyKind)
 struct StreamGraphMemNode : StreamGraphNode {
     MemoryObj *memoryObj;
-    enum cudaMemcpyKind memcpyKind;
+    int memcpyKind;
     enum MemNodeKind memNodeKind;
 
     StreamGraphMemNode(CallInst *memcpy, GlobalVariable *stream): 
@@ -181,7 +181,7 @@ struct StreamGraphMemNode : StreamGraphNode {
     void retriveMemoryObj(SmallVector<MemoryObj *> memObjList);
     void retriveMemcpyKind();
     void setMemoryObj(MemoryObj *obj) { memoryObj = obj; }
-    void setMemcpyKind(enum cudaMemcpyKind kind) { memcpyKind = kind; }
+    void setMemcpyKind(int kind) { memcpyKind = kind; }
     void setMemNodeKind(enum MemNodeKind kind) { memNodeKind = kind; }
 };
 
