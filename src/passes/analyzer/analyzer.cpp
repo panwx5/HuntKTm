@@ -900,7 +900,7 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
                 mallocAsyncArgs[0] = BitCastInst::Create(Instruction::BitCast, mallocAsyncArgs[0], voidPtrTy, "", target->getNextNonDebugInstruction());
                 // dbgs() << " to " << *(mallocAsyncArgs[0]) << "\n";
             }
-            CallInst *mallocAsync = CallInst::Create(cudaMallocAsyncFunc, mallocAsyncArgs, "", insertPoint);
+            CallInst *mallocAsync = CallInst::Create(hcMallocAsyncFunc, mallocAsyncArgs, "", insertPoint);
             malloc->replaceAllUsesWith(mallocAsync);
             memObj->setMalloc(mallocAsync);
             result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), malloc), result.runtimeCalls.end());
@@ -1170,7 +1170,7 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
             SmallVector<Value *> freeAsyncArgs(free->arg_begin(), free->arg_end());
             freeAsyncArgs.push_back(loadStream);
 
-            CallInst *freeAsync = CallInst::Create(cudaFreeAsyncFunc, freeAsyncArgs, "", insertPoint);
+            CallInst *freeAsync = CallInst::Create(hcFreeAsyncFunc, freeAsyncArgs, "", insertPoint);
             free->replaceAllUsesWith(freeAsync);
             memObj->setFree(freeAsync);
             result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), free), result.runtimeCalls.end());
@@ -1266,7 +1266,7 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
         if (!flag) {
             continue;
         }
-        for (auto *CI : result.cudaCalls) {
+        for (auto *CI : result.runtimeCalls) {
             // dbgs() << "CUDA call: " << *CI << "\n";
             auto name = getDemangledName(CI->getCalledFunction()->getName().str());
             if (huntktm::isCudaStreamCreateLike(name) || huntktm::isCudaEventCreateLike(name)) {
