@@ -22,7 +22,6 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/Debug.h>
-#include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/ADT/StringRef.h>
 #include "passes/common/runtime_symbols.h"
 #include "passes/analyzer/analyzer.h"

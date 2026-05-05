@@ -102,9 +102,8 @@ void MemoryObj::retriveSize() {
     }
     // cudaMalloc Wrapper function
     else {
-        for (inst_iterator I = inst_begin(Callee), E = inst_end(Callee); I != E;
-            ++I) {
-            if (auto CI = dyn_cast<CallInst>(&*I)) {
+        for (Instruction &Inst : instructions(Callee)) {
+            if (auto CI = dyn_cast<CallInst>(&Inst)) {
                 auto n = getDemangledName(CI->getCalledFunction()->getName().str());
                 if (huntktm::isCudaMallocLike(n) || huntktm::isCudaMallocAsyncLike(n)) {
                     size = CI->getArgOperand(1);

@@ -329,17 +329,3 @@ char WrapperPass::ID = 0;
 // Register for opt
 static RegisterPass<WrapperPass> X("WrapperPass", "A Pass to wrap CUDA functions with LLVM IR wrappers",
                                 false, false);
-
-// Register for clang
-static void registerWrapperPass(const PassManagerBuilder &,
-                         legacy::PassManagerBase &PM) {
-    bool useMemorySchedule = false;
-#ifdef USE_MEMORY_SCHEDULE
-    useMemorySchedule = true;
-#endif
-    PM.add(new TaskAnalyzerPass(useMemorySchedule));
-    PM.add(new WrapperPass());
-}
-
-static RegisterStandardPasses Y(
-    PassManagerBuilder::EP_OptimizerLast, registerWrapperPass);
