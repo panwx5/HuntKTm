@@ -20,6 +20,7 @@ HTCC="${HTCC:-${HPCC_PATH}/htgpu_llvm/bin/htcc}"
 CU_BRIDGE_PATH="${CU_BRIDGE_PATH:-/opt/hpcc-3.3.0/tools/cu-bridge}"
 CUDA_DIR="${CU_BRIDGE_PATH}"
 CUDA_LIB_DIR="${HPCC_PATH}/lib64"
+HUNTKTM_LLVM_ROOT="${HUNTKTM_LLVM_ROOT:-${HOME}/.local/llvm12}"
 CLANG_DIR=$(dirname `which clang`)
 LLVM_DIR=$(realpath ${CLANG_DIR}/..)
 GCC_BIN_DIR=$(dirname `which gcc`)
@@ -46,6 +47,7 @@ echo "gcc version: ${GCC_VERSION}"
 echo "hpcc path: ${HPCC_PATH}"
 echo "htcc path: ${HTCC}"
 echo "cuda compatibility dir: ${CUDA_DIR}"
+echo "preferred llvm root: ${HUNTKTM_LLVM_ROOT}"
 
 rm -rf ${OUTPUT_PATH}
 mkdir ${OUTPUT_PATH}
@@ -62,6 +64,7 @@ CC="clang" CXX="clang++" cmake -B ${BUILD_DIR} \
     -DCUDA_INCLUDE_DIRS=${CUDA_DIR}/include \
     -DHPCC_PATH=${HPCC_PATH}                 \
     -DCU_BRIDGE_PATH=${CU_BRIDGE_PATH}      \
+    -DHUNTKTM_LLVM_ROOT=${HUNTKTM_LLVM_ROOT} \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=1       \
     -DWRAPPER_DEBUG=1                       \
     -DRUNTIME_SHCEDULER_DEBUG=1             \

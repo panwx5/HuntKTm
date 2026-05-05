@@ -300,7 +300,6 @@ int main() {
     hcMalloc((void **)&device_kernel_large, sizeof(float) * kernel_large_diameter *
                                                 kernel_large_diameter);
     hcMalloc((void **)&device_kernel_unsharpen,
-        &device_kernel_unsharpen,
         sizeof(float) * kernel_unsharpen_diameter * kernel_unsharpen_diameter);
     hcMalloc((void **)&device_maximum, sizeof(float));
     hcMalloc((void **)&device_minimum, sizeof(float));
