@@ -8,6 +8,7 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/PassManager.h"
+#include "runtime/wrapper/wrapper.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
