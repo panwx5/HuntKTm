@@ -11,9 +11,11 @@ set(HPCC_PATH "/opt/hpcc" CACHE PATH "Metax HPCC installation root")
 set(CU_BRIDGE_PATH "/opt/hpcc-3.3.0/tools/cu-bridge" CACHE PATH "Metax cu-bridge compatibility toolkit root")
 set(CUDA_INCLUDE_DIRS "${CU_BRIDGE_PATH}/include" CACHE PATH "CUDA compatibility include directory")
 set(HUNTKTM_LLVM_ROOT "$ENV{HOME}/.local/llvm12" CACHE PATH "Preferred LLVM installation root for building HuntKTm passes")
+set(HUNTKTM_LLVM19_ROOT "/opt/hpcc-3.3.0/htgpu_llvm" CACHE PATH "LLVM19 toolchain root for host-only IR pass execution")
 
 option(HUNTKTM_DISABLE_ASYNC_MEMPOOL "Disable async allocation and mempool paths for Metax bring-up" ON)
 option(HUNTKTM_BUILD_PASSES "Build LLVM-based HuntKTm passes when LLVM development files are available" ON)
+option(HUNTKTM_BUILD_PASSES_LLVM19 "Build an LLVM19-compatible copy of HuntKTm passes for htcc host-only IR" OFF)
 
 if(EXISTS "${HUNTKTM_LLVM_ROOT}/lib/cmake/llvm/LLVMConfig.cmake")
     list(PREPEND CMAKE_PREFIX_PATH "${HUNTKTM_LLVM_ROOT}")
