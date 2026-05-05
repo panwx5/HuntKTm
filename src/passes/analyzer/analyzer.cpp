@@ -437,7 +437,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                     if (CI->getCalledFunction() == nullptr) {
                         continue;
                     }
-                    // Kernel invoke
+                    // Kernel launch prepare/configuration
                     if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
                         Instruction *nextInst = CI->getNextNonDebugInstruction();
                         int idx = 0;
