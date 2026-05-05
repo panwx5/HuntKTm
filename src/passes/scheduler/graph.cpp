@@ -1062,15 +1062,15 @@ namespace graph{
         
 
         FuncNode * new_node;
-        if(dynamic_cast<GPUFuncNode*>(node))
+        if(isa<GPUFuncNode>(node))
         {
             new_node = new GPUFuncNode(call_inst,called_func,true,true);
         }
-        else if(dynamic_cast<MemcpyNode*>(node))
+        else if(isa<MemcpyNode>(node))
         {
             new_node = new MemcpyNode(call_inst,called_func,true,true);
         }
-        else if(dynamic_cast<PrefetchNode*>(node))
+        else if(isa<PrefetchNode>(node))
         {
             new_node = new PrefetchNode(call_inst,called_func,true,true);
         }
@@ -1553,7 +1553,7 @@ namespace graph{
                 {
                     size_t stream_id = node_index % stream_num;
                     // Schedule all memcpy node to stream 0
-                    if (dynamic_cast<MemcpyNode *>(cur_node) || dynamic_cast<PrefetchNode *>(cur_node))
+                    if (isa<MemcpyNode>(cur_node) || isa<PrefetchNode>(cur_node))
                     {
                         stream_id = (cur_stream_id) % stream_num;
                     }
@@ -2270,8 +2270,7 @@ namespace graph{
                 errs()<<"Cannot get constant value of gemm id\n";
                 exit(1);
             }
-            Value * argv_int = dynamic_cast<Value*>(constantInt_value);
-            args.push_back(argv_int);
+            args.push_back(constantInt_value);
             
 
             ret_v = builder.CreateCall(StreamWaitEventFunc,makeArrayRef(args));
