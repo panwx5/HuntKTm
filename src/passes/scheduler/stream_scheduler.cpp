@@ -119,10 +119,10 @@ namespace{
         //1. define stream_type
         //2. announce global stream object
         //3. use hipcreateStream() to init stream
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
-        auto cuStream_t_PtrPtrT = PointerType::get(cuStream_t_PtrT,0);
-        ConstantPointerNull * NULLPTR = ConstantPointerNull::get(cuStream_t_PtrT);
+        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
+        auto hcStream_t_PtrPtrT = PointerType::get(hcStream_t_PtrT,0);
+        ConstantPointerNull * NULLPTR = ConstantPointerNull::get(hcStream_t_PtrT);
 
         const size_t stream_num = numStreamOption;
         useAsyncMemcpy = asyncMemcpyOption;
@@ -130,7 +130,7 @@ namespace{
         GlobalVariable * stream_var_ptrs[stream_num];
         for(int i = 0; i < stream_num; i++)
         {
-            stream_var_ptrs[i] = new GlobalVariable(M,cuStream_t_PtrT,false,GlobalValue::CommonLinkage,0,"mzw_s"+std::to_string(i));
+            stream_var_ptrs[i] = new GlobalVariable(M,hcStream_t_PtrT,false,GlobalValue::CommonLinkage,0,"mzw_s"+std::to_string(i));
             stream_var_ptrs[i]->setAlignment(MaybeAlign(8));
             
             stream_var_ptrs[i]->setInitializer(NULLPTR);
@@ -138,7 +138,7 @@ namespace{
 
         //TO.DO.: use hipcreateStream() to init stream in main()                DONE
         //define hipStreamCreate()
-        std::vector<Type*> StreamCreate_Func_ArgT(1,cuStream_t_PtrPtrT);
+        std::vector<Type*> StreamCreate_Func_ArgT(1,hcStream_t_PtrPtrT);
         FunctionType * StreamCreate_i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),StreamCreate_Func_ArgT,false);
         Function * CreateStreamFunc = nullptr;
 
@@ -152,7 +152,7 @@ namespace{
         }
 
         if(!CreateStreamFunc)
-            CreateStreamFunc = Function::Create(StreamCreate_i32_FuncType,Function::ExternalLinkage,"cudaStreamCreate",M);
+            CreateStreamFunc = Function::Create(StreamCreate_i32_FuncType,Function::ExternalLinkage,"hcStreamCreate",M);
         
         //Init the stream
         for(auto func = M.getFunctionList().begin(), func_end = M.getFunctionList().end(); 
@@ -201,7 +201,7 @@ namespace{
 
                 if(insert_point_inst == nullptr)
                 {
-                    errs()<<"Cannot find cudaSetDevice\n";
+                    errs()<<"Cannot find hcSetDevice\n";
                     BasicBlock * first_bb = dyn_cast<BasicBlock>(cur_func->begin());
                     insert_point_inst = dyn_cast<Instruction>(first_bb->getFirstInsertionPt());
                 }
@@ -212,7 +212,7 @@ namespace{
                     std::vector<Value*> args = {cur_stream_ptr};
                     if(!builder.CreateCall(StreamCreate_i32_FuncType,CreateStreamFunc,makeArrayRef(args)))
                     {
-                        errs()<<"Cannot create call of cudaStreamCreate()\n";
+                        errs()<<"Cannot create call of hcStreamCreate()\n";
                         exit(1);
                     }
                 }
@@ -234,7 +234,7 @@ namespace{
         }
         
         if(!DeviceSync_Func)
-            DeviceSync_Func = Function::Create(DeviceSync_i32_FuncType,Function::ExternalLinkage,"cudaDeviceSynchronize",M);
+            DeviceSync_Func = Function::Create(DeviceSync_i32_FuncType,Function::ExternalLinkage,"hcDeviceSynchronize",M);
 
         //In order to construct the ddg of each function(CPU function, GPU kernel and Memcpy)
         //First we need to identify them

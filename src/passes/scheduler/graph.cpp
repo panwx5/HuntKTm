@@ -375,8 +375,8 @@ namespace graph{
         Instruction * PushCallConfig_Inst = nullptr;
 
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         //Locate the hipPushCallConfig inst, which is the first inst of its BB
         for(BasicBlock * bb : own_bbs)
@@ -409,7 +409,7 @@ namespace graph{
         IRBuilder<> builder(PushCallConfig_Inst);
         Value * stream_v = dyn_cast<Value>(stream);
         //errs()<<"Stream: "<<*stream_v<<"\n";
-        Value * cur_stream = builder.CreateLoad(cuStream_t_PtrT,stream_v,"");
+        Value * cur_stream = builder.CreateLoad(hcStream_t_PtrT,stream_v,"");
         if(cur_stream == nullptr)
         {
             errs()<<"Cannot create stream load inst\n";
@@ -2101,26 +2101,26 @@ namespace graph{
         %72 = call i32 @cudaEventRecord(%struct.CUevent_st* %70, %struct.CUstream_st* %71)
         %48 = call i32 @cudaEventCreate(%struct.CUevent_st** %22)
         */
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        if(cuStream_t == nullptr)
+        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        if(hcStream_t == nullptr)
         {
-            cuStream_t = StructType::create(M.getContext(),"struct.CUstream_st");
+            hcStream_t = StructType::create(M.getContext(),"struct.hcStream_st");
         }
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
         
-        auto cuEvent_t = StructType::getTypeByName(M.getContext(), "struct.CUevent_st");
-        if(cuEvent_t == nullptr)
+        auto hcEvent_t = StructType::getTypeByName(M.getContext(), "struct.hcEvent_st");
+        if(hcEvent_t == nullptr)
         {
-            cuEvent_t = StructType::create(M.getContext(),"struct.CUevent_st");
+            hcEvent_t = StructType::create(M.getContext(),"struct.hcEvent_st");
         }
-        auto cuEvent_t_PtrT = PointerType::get(cuEvent_t,0);
-        auto cuEvent_t_PtrPtrT = PointerType::get(cuEvent_t_PtrT,0);
+        auto hcEvent_t_PtrT = PointerType::get(hcEvent_t,0);
+        auto hcEvent_t_PtrPtrT = PointerType::get(hcEvent_t_PtrT,0);
         
         auto i32_type = Type::getInt32Ty(M.getContext());
 
-        std::vector<Type*> EventCreate_ArgTypes = {cuEvent_t_PtrPtrT};
-        std::vector<Type*> EventRecord_ArgTypes = {cuEvent_t_PtrT,cuStream_t_PtrT};
-        std::vector<Type*> StreamWaitEvent_ArgTypes = {cuStream_t_PtrT,cuEvent_t_PtrT,i32_type};
+        std::vector<Type*> EventCreate_ArgTypes = {hcEvent_t_PtrPtrT};
+        std::vector<Type*> EventRecord_ArgTypes = {hcEvent_t_PtrT,hcStream_t_PtrT};
+        std::vector<Type*> StreamWaitEvent_ArgTypes = {hcStream_t_PtrT,hcEvent_t_PtrT,i32_type};
 
         FunctionType * EventCreate_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),EventCreate_ArgTypes,false);
         FunctionType * EventRecord_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),EventRecord_ArgTypes,false);
@@ -2164,11 +2164,11 @@ namespace graph{
         }
 
         if(!EventCreateFunc)
-            EventCreateFunc = Function::Create(EventCreate_FuncType,Function::ExternalLinkage,"cudaEventCreate",M);
+            EventCreateFunc = Function::Create(EventCreate_FuncType,Function::ExternalLinkage,"hcEventCreate",M);
         if(!EventRecordFunc)
-            EventRecordFunc = Function::Create(EventRecord_FuncType,Function::ExternalLinkage,"cudaEventRecord",M);
+            EventRecordFunc = Function::Create(EventRecord_FuncType,Function::ExternalLinkage,"hcEventRecord",M);
         if(!StreamWaitEventFunc)
-            StreamWaitEventFunc = Function::Create(StreamWaitEvent_FuncType,Function::ExternalLinkage,"cudaStreamWaitEvent",M);
+            StreamWaitEventFunc = Function::Create(StreamWaitEvent_FuncType,Function::ExternalLinkage,"hcStreamWaitEvent",M);
 
         //Create event in head_bb and map each of them to specific node-pair
         Instruction * head_end_inst = head_bb->getTerminator();
@@ -2177,7 +2177,7 @@ namespace graph{
 
         for(size_t i = 0; i < EEs.size(); i++)
         {
-            Value * event_value = builder.CreateAlloca(cuEvent_t_PtrT);
+            Value * event_value = builder.CreateAlloca(hcEvent_t_PtrT);
             if(!event_value)
             {
                 errs()<<"Cannot create a event variable\n";

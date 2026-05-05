@@ -654,10 +654,10 @@ void StreamGraph::deleteEdgeIfRedundant(StreamGraphEdge *edge) {
         assert(edge->createCall != nullptr && "createCall should not be nullptr");
         edge->createCall->eraseFromParent();
         edge->event->eraseFromParent();
-        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
             if (*iter == edge->createCall) {
-                associatedResult->cudaEventCreateCalls.erase(iter);
+                associatedResult->hcEventCreateCalls.erase(iter);
                 break;
             }
         }
@@ -734,10 +734,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
             assert(edge->createCall != nullptr && "createCall should not be nullptr");
             if (edge->createCall->getParent() != nullptr) {
                 edge->createCall->eraseFromParent();
-                for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                    iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                    iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                     if (*iter == edge->createCall) {
-                        associatedResult->cudaEventCreateCalls.erase(iter);
+                        associatedResult->hcEventCreateCalls.erase(iter);
                         break;
                     }
                 }
@@ -798,10 +798,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
                         edge->waitRelatedInstrList.clear();
                         edge->event->eraseFromParent();
                         edge->createCall->eraseFromParent();
-                        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                             if (*iter == edge->createCall) {
-                                associatedResult->cudaEventCreateCalls.erase(iter);
+                                associatedResult->hcEventCreateCalls.erase(iter);
                                 break;
                             }
                         }
@@ -851,10 +851,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
             edge->waitRelatedInstrList.clear();
             edge->event->eraseFromParent();
             edge->createCall->eraseFromParent();
-            for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+            for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                 if (*iter == edge->createCall) {
-                    associatedResult->cudaEventCreateCalls.erase(iter);
+                    associatedResult->hcEventCreateCalls.erase(iter);
                     break;
                 }
             }
@@ -901,10 +901,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
             assert(edge->createCall != nullptr && "createCall should not be nullptr");
             if (edge->createCall->getParent() != nullptr) {
                 edge->createCall->eraseFromParent();
-                for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                    iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                    iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                     if (*iter == edge->createCall) {
-                        associatedResult->cudaEventCreateCalls.erase(iter);
+                        associatedResult->hcEventCreateCalls.erase(iter);
                         break;
                     }
                 }
@@ -969,10 +969,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
                     edge->waitRelatedInstrList.clear();
                     edge->event->eraseFromParent();
                     edge->createCall->eraseFromParent();
-                    for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                        iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                    for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                        iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                         if (*iter == edge->createCall) {
-                            associatedResult->cudaEventCreateCalls.erase(iter);
+                            associatedResult->hcEventCreateCalls.erase(iter);
                             break;
                         }
                     }
@@ -1018,10 +1018,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
         edge->waitRelatedInstrList.clear();
         edge->event->eraseFromParent();
         edge->createCall->eraseFromParent();
-        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
             if (*iter == edge->createCall) {
-                associatedResult->cudaEventCreateCalls.erase(iter);
+                associatedResult->hcEventCreateCalls.erase(iter);
                 break;
             }
         }
@@ -1031,10 +1031,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
 }
 
 Instruction *TaskAnalyzerPass::loadStreamBefore(GlobalVariable *stream, Instruction *insertPoint, LLVMContext &context) {
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
 
@@ -1053,11 +1053,11 @@ AllocaInst *TaskAnalyzerPass::insertSyncBetween(Instruction *srcInsertPt,
         assert(false && "srcStream and dstStream should not be the same");
     }
 
-    // Create cudaEvent_t
-    StructType *eventStructTy = StructType::getTypeByName(context, "struct.CUevent_st");
-    // struct.CUevent_st is not defined in the program
+    // Create hcEvent_t
+    StructType *eventStructTy = StructType::getTypeByName(context, "struct.hcEvent_st");
+    // struct.hcEvent_st is not defined in the program
     if (eventStructTy == nullptr) {
-        eventStructTy = StructType::create(context, "struct.CUevent_st");
+        eventStructTy = StructType::create(context, "struct.hcEvent_st");
     }
     Type *eventStructPtTy = PointerType::getUnqual(eventStructTy);
     auto eventCreateInsertPoint = srcInsertPt->getFunction()->getEntryBlock().getTerminator();
@@ -1065,29 +1065,29 @@ AllocaInst *TaskAnalyzerPass::insertSyncBetween(Instruction *srcInsertPt,
     builder.SetInsertPoint(eventCreateInsertPoint);
     auto dummyAlloc = builder.CreateAlloca(eventStructPtTy, nullptr, "dummyEventAlloc");
     auto eventAlloc = builder.CreateAlloca(eventStructPtTy, nullptr, "newEventAlloc");
-    auto eventCreate = builder.CreateCall(cudaEventCreateFunc, {eventAlloc}, "newEventCreate");
+    auto eventCreate = builder.CreateCall(hcEventCreateFunc, {eventAlloc}, "newEventCreate");
     // dbgs() << "eventAlloc: " << *eventAlloc << "\n";
     // dbgs() << "eventCreate: " << *eventCreate << "\n";
 
-    // Insert cudaEventRecord after srcInsertPt
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    // Insert hcEventRecord after srcInsertPt
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     builder.SetInsertPoint(srcInsertPt->getNextNonDebugInstruction());
     auto loadEvent = builder.CreateLoad(eventStructPtTy, eventAlloc);
     auto loadStream = builder.CreateLoad(streamStructPtTy, srcStream);
-    auto eventRecord = builder.CreateCall(cudaEventRecordFunc, {loadEvent, loadStream}, "newEventRecord");
+    auto eventRecord = builder.CreateCall(hcEventRecordFunc, {loadEvent, loadStream}, "newEventRecord");
     // dbgs() << "eventRecord: " << *eventRecord << "\n";
 
-    // Insert cudaStreamWaitEvent
+    // Insert hcStreamWaitEvent
     builder.SetInsertPoint(dstInsertPt);
     loadEvent = builder.CreateLoad(eventStructPtTy, eventAlloc);
     loadStream = builder.CreateLoad(streamStructPtTy, dstStream);
     auto constZero = ConstantInt::get(Type::getInt32Ty(context), 0);
-    auto waitEvent = builder.CreateCall(cudaStreamWaitEventFunc, {loadStream, loadEvent, constZero}, "newEventWait");
+    auto waitEvent = builder.CreateCall(hcStreamWaitEventFunc, {loadStream, loadEvent, constZero}, "newEventWait");
     // dbgs() << "waitEvent: " << *waitEvent << "\n";
 
     dummyAlloc->eraseFromParent();
