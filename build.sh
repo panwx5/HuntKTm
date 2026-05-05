@@ -20,8 +20,7 @@ HTCC="${HTCC:-${HPCC_PATH}/htgpu_llvm/bin/htcc}"
 CU_BRIDGE_PATH="${CU_BRIDGE_PATH:-/opt/hpcc-3.3.0/tools/cu-bridge}"
 CUDA_DIR="${CU_BRIDGE_PATH}"
 CUDA_LIB_DIR="${HPCC_PATH}/lib64"
-HUNTKTM_LLVM_ROOT="${HUNTKTM_LLVM_ROOT:-${HOME}/.local/llvm12}"
-HUNTKTM_LLVM19_ROOT="${HUNTKTM_LLVM19_ROOT:-${HOME}/.local/llvm19}"
+HUNTKTM_LLVM_ROOT="${HUNTKTM_LLVM_ROOT:-${HOME}/.local/llvm19}"
 CLANG_DIR=$(dirname `which clang`)
 LLVM_DIR=$(realpath ${CLANG_DIR}/..)
 GCC_BIN_DIR=$(dirname `which gcc`)
@@ -49,7 +48,6 @@ echo "hpcc path: ${HPCC_PATH}"
 echo "htcc path: ${HTCC}"
 echo "cuda compatibility dir: ${CUDA_DIR}"
 echo "preferred llvm root: ${HUNTKTM_LLVM_ROOT}"
-echo "llvm19 toolchain root: ${HUNTKTM_LLVM19_ROOT}"
 
 rm -rf ${OUTPUT_PATH}
 mkdir ${OUTPUT_PATH}
@@ -67,12 +65,10 @@ CC="clang" CXX="clang++" cmake -B ${BUILD_DIR} \
     -DHPCC_PATH=${HPCC_PATH}                 \
     -DCU_BRIDGE_PATH=${CU_BRIDGE_PATH}      \
     -DHUNTKTM_LLVM_ROOT=${HUNTKTM_LLVM_ROOT} \
-    -DHUNTKTM_LLVM19_ROOT=${HUNTKTM_LLVM19_ROOT} \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=1       \
     -DWRAPPER_DEBUG=1                       \
     -DRUNTIME_SHCEDULER_DEBUG=1             \
-    -DHUNTKTM_DISABLE_ASYNC_MEMPOOL=ON      \
-    -DHUNTKTM_BUILD_PASSES_LLVM19=ON
+    -DHUNTKTM_DISABLE_ASYNC_MEMPOOL=ON
 cmake --build ${BUILD_DIR} -j 8
 
 # check build status and copy .so
@@ -102,11 +98,6 @@ copy_if_built() {
 copy_if_built "${SCHEDULERPASS_DIR}" "${LIB_SCHEDULER}"
 copy_if_built "${WRAPPERPASS_DIR}" "${LIB_WRAPPERPASS}"
 copy_if_built "${WRAPPERPASS_DIR}" "${LIB_WRAPPERMEMORYPASS}"
-copy_if_built "${SCHEDULERPASS_DIR}" "libSchedulerPassLLVM19.so"
-copy_if_built "${WRAPPERPASS_DIR}" "libWrapperPassLLVM19.so"
-copy_if_built "${WRAPPERPASS_DIR}" "libWrapperMemoryPassLLVM19.so"
-copy_if_built "${WRAPPERPASS_DIR}" "libWrapperNowrapPassLLVM19.so"
-copy_if_built "${WRAPPERPASS_DIR}" "libWrapperMemoryNowrapPassLLVM19.so"
 check_build_status_and_copy "${WRAPPER_DIR}" "${LIB_WRAPPER}"
 cp ${LIB_DIR}/${LIB_WRAPPER} ${LD_DIR}
 cp ${BUILD_DIR}/src/${SCHEDULER_DIR}/${SCHEDULER_NAME} ${OUTPUT_PATH}
