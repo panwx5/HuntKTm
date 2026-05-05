@@ -29,6 +29,10 @@
 
 using namespace llvm;
 
+static Type *getI8PtrTy(LLVMContext &context) {
+    return PointerType::getUnqual(Type::getInt8Ty(context));
+}
+
 void printProgram(Module &M) {
     std::error_code EC;
     raw_fd_ostream dest("tmp_opt.ll", EC);
@@ -212,8 +216,8 @@ void TaskAnalyzerPass::createCudaLaunchKernelPrepare(Module &M) {
 // Create function `void *fakeAddrLookup(void *addr)`
 void TaskAnalyzerPass::createFakeAddrLookup(Module &M) {
     LLVMContext &context = M.getContext();
-    Type *retTy = Type::getInt8PtrTy(context);
-    Type *ptrTy = Type::getInt8PtrTy(context);
+    Type *retTy = getI8PtrTy(context);
+    Type *ptrTy = getI8PtrTy(context);
     SmallVector<Type*, 1> fakeAddrLookupArgs = {ptrTy};
     FunctionType *fakeAddrLookupTy = FunctionType::get(retTy, fakeAddrLookupArgs, false);
     fakeAddrLookup = M.getOrInsertFunction("fakeAddrLookup", fakeAddrLookupTy);
@@ -223,7 +227,7 @@ void TaskAnalyzerPass::createFakeAddrLookup(Module &M) {
 void TaskAnalyzerPass::createCudaMallocFunc(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context)->getPointerTo();
+    Type *voidPtrTy = getI8PtrTy(context)->getPointerTo();
     Type *sizeTy = Type::getInt64Ty(context);
     SmallVector<Type*, 2> cudaMallocArgs = {voidPtrTy, sizeTy};
     FunctionType *cudaMallocTy = FunctionType::get(retTy, cudaMallocArgs, false);
@@ -234,7 +238,7 @@ void TaskAnalyzerPass::createCudaMallocFunc(Module &M) {
 void TaskAnalyzerPass::createCudaMallocAsyncFunc(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context)->getPointerTo();
+    Type *voidPtrTy = getI8PtrTy(context)->getPointerTo();
     Type *sizeTy = Type::getInt64Ty(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
@@ -251,7 +255,7 @@ void TaskAnalyzerPass::createCudaMallocAsyncFunc(Module &M) {
 void TaskAnalyzerPass::createCudaFreeAsyncFunc(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
@@ -355,7 +359,7 @@ void TaskAnalyzerPass::createCudaMemPoolSetAttribute(Module &M) {
     }
     Type *memPoolStructPtTy = PointerType::getUnqual(memPoolStructTy);
     Type *intTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
 
     SmallVector<Type*, 3> cudaMemPoolSetAttributeArgs = {memPoolStructPtTy, intTy, voidPtrTy};
     FunctionType *cudaMemPoolSetAttributeTy = FunctionType::get(retTy, cudaMemPoolSetAttributeArgs, false);
@@ -371,7 +375,7 @@ void TaskAnalyzerPass::createCudaMemPoolMalloc(Module &M) {
         memPoolStructTy = StructType::create(context, "struct.cuMemPool_st");
     }
     Type *memPoolStructPtTy = PointerType::getUnqual(memPoolStructTy);
-    Type *voidPtrPtrTy = PointerType::getUnqual(Type::getInt8PtrTy(context));
+    Type *voidPtrPtrTy = PointerType::getUnqual(getI8PtrTy(context));
     Type *sizeTy = Type::getInt64Ty(context);
 
     SmallVector<Type*, 3> cudaMemPoolMallocArgs = {memPoolStructPtTy, voidPtrPtrTy, sizeTy};
@@ -414,7 +418,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
     // dbgs() << "TaskAnalyzerPass: collectCudaCalls\n";
     result.streamGraph.setResult(&result);
     // Record cudaStreams
-    for (auto &globalValue : M.getGlobalList()) {
+    for (auto &globalValue : M.globals()) {
         if (auto *GV = dyn_cast<GlobalVariable>(&globalValue)) {
             if (GV->getName().contains("mzw_s")) {
                 result.streamGraph.addStream(GV);
@@ -1454,7 +1458,7 @@ bool TaskAnalyzerPass::insertLazySchedule(Module &M) {
     // Find an insert point which postdominates all malloc size and dominates all kernel invokes
     PDT.recalculate(*F);
     DT.recalculate(*F);
-    for (auto &bb : F->getBasicBlockList()) {
+    for (auto &bb : *F) {
         for (auto &inst : bb) {
             if (insertPoint != nullptr) {
                 break;
@@ -1556,9 +1560,9 @@ void TaskAnalyzerPass::insertFakeAddrLookup(Module &M)  {
             // Insert bitcast for all non-void pointers
             if (arg->getType()->isPointerTy() && isa<Instruction>(arg)) {
                 Value *ptr = arg.get();
-                bool isVoidPtr = ptr->getType()->getPointerElementType()->isVoidTy();
+                bool isVoidPtr = false;
                 if (!isVoidPtr) {
-                    ptr = builder.CreateBitCast(ptr, Type::getInt8PtrTy(M.getContext()));
+                    ptr = builder.CreateBitCast(ptr, getI8PtrTy(M.getContext()));
                 }
                 Value *newCall = builder.CreateCall(fakeAddrLookup, {ptr});
                 // // dbgs() << "fakeAddrLookup inserted: " << *newCall << " for " << *arg << "\n";
@@ -1618,7 +1622,7 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
     bool changed = false;
     // Remove dead code
     for (auto &F : M) {
-        auto &bbList = F.getBasicBlockList();
+        auto &bbList = F;
         SmallVector<Instruction *> toRemoveInstr;
         for (auto BB = bbList.rbegin(); BB != bbList.rend(); ++BB) {
             for (auto it = (*BB).rbegin(); it != (*BB).rend(); ++it) {
@@ -1658,8 +1662,10 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
 }
 
 bool TaskAnalyzerPass::isDim3Struct(Type *Ty) {
-  if (isa<PointerType>(Ty))
-    Ty = dyn_cast<PointerType>(Ty)->getPointerElementType();
+  if (auto *pointerTy = dyn_cast<PointerType>(Ty)) {
+    if (!pointerTy->isOpaque())
+      Ty = pointerTy->getNonOpaquePointerElementType();
+  }
   if (!isa<StructType>(Ty) || dyn_cast<StructType>(Ty)->isLiteral())
     return false;
   return dyn_cast<StructType>(Ty)->getStructName() == "struct.dim3";

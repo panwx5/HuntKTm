@@ -22,6 +22,7 @@
 #include "passes/scheduler/graph.h"
 #include "passes/common/runtime_symbols.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/ADT/ArrayRef.h"
 
 using namespace llvm;
 
@@ -769,7 +770,7 @@ namespace graph{
             MemcpyAsyncFunc = Function::Create(MemcpyAsync_i32_FuncType,Function::ExternalLinkage,"cudaMemcpyAsync",M);
         }
 
-        Value * ret_v = builder.CreateCall(i32_FuncType,MemcpyAsyncFunc,makeArrayRef(args));
+        Value * ret_v = builder.CreateCall(i32_FuncType,MemcpyAsyncFunc,ArrayRef<Value *>(args));
         if(!ret_v)
         {
             errs()<<"Cannot create call of MemcpyAsyncFunc()\n";
@@ -2202,7 +2203,7 @@ namespace graph{
             m[event_value] = &EEs[i];
 
             std::vector<Value *> createEvent_args = {event_value};
-            Value * ret_v = builder.CreateCall(EventCreateFunc,makeArrayRef(createEvent_args));
+            Value * ret_v = builder.CreateCall(EventCreateFunc,ArrayRef<Value *>(createEvent_args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create eventCreate Func\n";
@@ -2248,7 +2249,7 @@ namespace graph{
             args.push_back(ret_v);
             ret_v = nullptr;
 
-            ret_v = builder.CreateCall(EventRecordFunc,makeArrayRef(args));
+            ret_v = builder.CreateCall(EventRecordFunc,ArrayRef<Value *>(args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create call of eventRecord\n";
@@ -2286,7 +2287,7 @@ namespace graph{
             args.push_back(constantInt_value);
             
 
-            ret_v = builder.CreateCall(StreamWaitEventFunc,makeArrayRef(args));
+            ret_v = builder.CreateCall(StreamWaitEventFunc,ArrayRef<Value *>(args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create call of StreamWaitEventFunc\n";

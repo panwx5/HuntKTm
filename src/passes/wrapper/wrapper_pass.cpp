@@ -8,6 +8,10 @@
 
 using namespace llvm;
 
+static Type *getI8PtrTy(LLVMContext &context) {
+    return PointerType::getUnqual(Type::getInt8Ty(context));
+}
+
 WrapperPass::WrapperPass(): ModulePass(ID) {}
 
 WrapperPass::~WrapperPass() {}
@@ -20,7 +24,7 @@ void WrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
 void WrapperPass::createCudaMallocWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context)->getPointerTo();
+    Type *voidPtrTy = getI8PtrTy(context)->getPointerTo();
     Type *sizeTy = Type::getInt64Ty(context);
     SmallVector<Type*, 2> cudaMallocArgs = {voidPtrTy, sizeTy};
     FunctionType *cudaMallocTy = FunctionType::get(retTy, cudaMallocArgs, false);
@@ -30,7 +34,7 @@ void WrapperPass::createCudaMallocWrapper(Module &M) {
 void WrapperPass::createCudaMallocAsyncWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context)->getPointerTo();
+    Type *voidPtrTy = getI8PtrTy(context)->getPointerTo();
     Type *sizeTy = Type::getInt64Ty(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
@@ -46,7 +50,7 @@ void WrapperPass::createCudaMallocAsyncWrapper(Module &M) {
 void WrapperPass::createCudaStreamCreateWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     Type *sizeTy = Type::getInt64Ty(context);
     Type *intTy = Type::getInt32Ty(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
@@ -65,7 +69,7 @@ void WrapperPass::createCudaStreamCreateWrapper(Module &M) {
 void WrapperPass::createCudaMemcpyWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     Type *sizeTy = Type::getInt64Ty(context);
     Type *intTy = Type::getInt32Ty(context);
     SmallVector<Type*, 4> cudaMemcpyArgs = {voidPtrTy, voidPtrTy, sizeTy, intTy};
@@ -76,7 +80,7 @@ void WrapperPass::createCudaMemcpyWrapper(Module &M) {
 void WrapperPass::createCudaMemcpyAsyncWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     Type *sizeTy = Type::getInt64Ty(context);
     Type *intTy = Type::getInt32Ty(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
@@ -94,7 +98,7 @@ void WrapperPass::createCudaMemcpyAsyncWrapper(Module &M) {
 void WrapperPass::createCudaMemsetWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     Type *intTy = Type::getInt32Ty(context);
     Type *sizeTy = Type::getInt64Ty(context);
     SmallVector<Type*, 4> cudaMemsetArgs = {voidPtrTy, intTy, sizeTy};
@@ -105,7 +109,7 @@ void WrapperPass::createCudaMemsetWrapper(Module &M) {
 void WrapperPass::createCudaFreeWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     SmallVector<Type*, 1> cudaFreeArgs = {voidPtrTy};
     FunctionType *cudaFreeTy = FunctionType::get(retTy, cudaFreeArgs, false);
     hcFreeWrapper = M.getOrInsertFunction("hcFreeWrapper", cudaFreeTy);
@@ -114,7 +118,7 @@ void WrapperPass::createCudaFreeWrapper(Module &M) {
 void WrapperPass::createCudaFreeAsyncWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
@@ -166,7 +170,7 @@ void WrapperPass::createCudaEventCreateWrapper(Module &M) {
 void WrapperPass::createCudaEventRecordWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
@@ -190,7 +194,7 @@ void WrapperPass::createCudaStreamWaitEventWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
     Type *flagTy = Type::getInt32Ty(context);
-    Type *voidPtrTy = Type::getInt8PtrTy(context);
+    Type *voidPtrTy = getI8PtrTy(context);
     StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {

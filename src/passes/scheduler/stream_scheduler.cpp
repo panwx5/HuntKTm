@@ -20,6 +20,7 @@
 #include "passes/common/runtime_symbols.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/ADT/ArrayRef.h"
 
 using namespace llvm;
 using namespace graph;
@@ -211,7 +212,7 @@ namespace{
                 {
                     Value * cur_stream_ptr = dyn_cast<Value>(stream_var_ptrs[i]);
                     std::vector<Value*> args = {cur_stream_ptr};
-                    if(!builder.CreateCall(StreamCreate_i32_FuncType,CreateStreamFunc,makeArrayRef(args)))
+                    if(!builder.CreateCall(StreamCreate_i32_FuncType,CreateStreamFunc,ArrayRef<Value *>(args)))
                     {
                         errs()<<"Cannot create call of hcStreamCreate()\n";
                         exit(1);
@@ -454,7 +455,7 @@ namespace{
 
             
             //errs()<<"Begin to change order of func call\n";
-            BasicBlock * first_bb = dyn_cast<BasicBlock>(func->getBasicBlockList().begin());
+                    BasicBlock * first_bb = &func->getEntryBlock();
             BasicBlock * tail_bb = get_serial_last_bb(caller_func);
             Node * EntryNode = dag->get_EntryNode();
             // Stream_G->FuncCall_Reorder(first_bb,tail_bb,EntryNode);                 //QUES.: Is this really helpful?
@@ -665,7 +666,7 @@ namespace{
                 {
                     IRBuilder<> builder(cur_inst);
                     std::vector<Value*> args = {};
-                    Value * ret_v = builder.CreateCall(DeviceSync_Func,makeArrayRef(args));
+                    Value * ret_v = builder.CreateCall(DeviceSync_Func,ArrayRef<Value *>(args));
                     if(!ret_v)
                     {
                         errs()<<"Cannot create DeviceSynchronize func call inst\n";
