@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <hcr/hc_runtime_api.h>
 using namespace std;
 
 __global__ void nb_1(int n, float * z, const int* x, const float* y, int size, int n_feat,
@@ -212,27 +213,27 @@ int main() {
 
     auto start = std::chrono::high_resolution_clock::now();
     // Device allocation
-    cudaMalloc(&device_x, sizeof(int) * N * num_features);
-    cudaMalloc(&device_z, sizeof(float) * N * num_features);
-    cudaMalloc(&device_nb_feat_log_prob, sizeof(float) * num_classes * num_features);
-    cudaMalloc(&device_ridge_coeff, sizeof(float) * num_classes * num_features);
-    cudaMalloc(&device_ridge_intercept, sizeof(float) * num_classes);
-    cudaMalloc(&device_nb_amax, sizeof(float) * N);
-    cudaMalloc(&device_nb_l, sizeof(float) * N);
-    cudaMalloc(&device_r1, sizeof(float) * N * num_classes);
-    cudaMalloc(&device_r2, sizeof(float) * N * num_classes);
-    cudaMalloc(&device_r, sizeof(int) * N);
+    hcMalloc((void **)&device_x, sizeof(int) * N * num_features);
+    hcMalloc((void **)&device_z, sizeof(float) * N * num_features);
+    hcMalloc((void **)&device_nb_feat_log_prob, sizeof(float) * num_classes * num_features);
+    hcMalloc((void **)&device_ridge_coeff, sizeof(float) * num_classes * num_features);
+    hcMalloc((void **)&device_ridge_intercept, sizeof(float) * num_classes);
+    hcMalloc((void **)&device_nb_amax, sizeof(float) * N);
+    hcMalloc((void **)&device_nb_l, sizeof(float) * N);
+    hcMalloc((void **)&device_r1, sizeof(float) * N * num_classes);
+    hcMalloc((void **)&device_r2, sizeof(float) * N * num_classes);
+    hcMalloc((void **)&device_r, sizeof(int) * N);
 
     // Memory copy from host to device
-    cudaMemcpy(device_x, host_x, sizeof(int) * N * num_features, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_z, host_z, sizeof(float) * N * num_features, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_r1, host_r1, sizeof(float) * N * num_classes, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_r2, host_r2, sizeof(float) * N * num_classes, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_nb_feat_log_prob, host_nb_feat_log_prob, sizeof(float) * num_classes * num_features, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_ridge_coeff, host_ridge_coeff, sizeof(float) * num_classes * num_features, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_nb_amax, host_nb_amax, sizeof(float) * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_nb_l, host_nb_l, sizeof(float) * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_ridge_intercept, host_ridge_intercept, sizeof(float) * num_classes, cudaMemcpyHostToDevice);
+    hcMemcpy(device_x, host_x, sizeof(int) * N * num_features, hcMemcpyHostToDevice);
+    hcMemcpy(device_z, host_z, sizeof(float) * N * num_features, hcMemcpyHostToDevice);
+    hcMemcpy(device_r1, host_r1, sizeof(float) * N * num_classes, hcMemcpyHostToDevice);
+    hcMemcpy(device_r2, host_r2, sizeof(float) * N * num_classes, hcMemcpyHostToDevice);
+    hcMemcpy(device_nb_feat_log_prob, host_nb_feat_log_prob, sizeof(float) * num_classes * num_features, hcMemcpyHostToDevice);
+    hcMemcpy(device_ridge_coeff, host_ridge_coeff, sizeof(float) * num_classes * num_features, hcMemcpyHostToDevice);
+    hcMemcpy(device_nb_amax, host_nb_amax, sizeof(float) * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_nb_l, host_nb_l, sizeof(float) * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_ridge_intercept, host_ridge_intercept, sizeof(float) * num_classes, hcMemcpyHostToDevice);
 
     // Execution
     rr_1<<<num_blocks, block_size_1d>>>(1, device_z, device_x, N, num_features);
@@ -249,21 +250,21 @@ int main() {
     argmax<<<num_blocks, block_size_1d>>>(1, device_r, device_r1, device_r2, N, num_classes);
     
     // Memory copy from device to host
-    cudaMemcpy(host_r, device_r, sizeof(int) * N, cudaMemcpyDeviceToHost);
+    hcMemcpy(host_r, device_r, sizeof(int) * N, hcMemcpyDeviceToHost);
 
     // Free device memory
-    cudaFree(device_x);
-    cudaFree(device_z);
-    cudaFree(device_nb_feat_log_prob);
-    cudaFree(device_ridge_coeff);
-    cudaFree(device_ridge_intercept);
-    cudaFree(device_nb_amax);
-    cudaFree(device_nb_l);
-    cudaFree(device_r1);
-    cudaFree(device_r2);
-    cudaFree(device_r);
+    hcFree(device_x);
+    hcFree(device_z);
+    hcFree(device_nb_feat_log_prob);
+    hcFree(device_ridge_coeff);
+    hcFree(device_ridge_intercept);
+    hcFree(device_nb_amax);
+    hcFree(device_nb_l);
+    hcFree(device_r1);
+    hcFree(device_r2);
+    hcFree(device_r);
 
-    cudaDeviceSynchronize();
+    hcDeviceSynchronize();
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     printf("b6 device execution time: %ld ms\n", duration.count());
