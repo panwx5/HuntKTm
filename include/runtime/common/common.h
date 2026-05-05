@@ -142,29 +142,28 @@ struct comm_t {
     pthread_mutexattr_t mutex_attr;
 };
 
-enum cudaOperandKind {
-    cudaMallocOp,
-    // cudaMallocHostOp,
-    cudaMemcpyOp,
-    cudaMemsetOp,
-    cudaFreeOp
+enum hcOperandKind {
+    hcMallocOp,
+    hcMemcpyOp,
+    hcMemsetOp,
+    hcFreeOp
 };
 
-struct cudaOperands {
-    cudaOperandKind opKind;
+struct hcOperands {
+    hcOperandKind opKind;
 
-    cudaOperands(cudaOperandKind kind): opKind(kind) {}
-    virtual ~cudaOperands() {}
+    hcOperands(hcOperandKind kind): opKind(kind) {}
+    virtual ~hcOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) = 0;
 };
 
-struct cudaMallocOperands: public cudaOperands {
+struct hcMallocOperands: public hcOperands {
     void *dev_ptr;
     size_t size;
 
-    cudaMallocOperands(): cudaOperands(cudaMallocOp) {}
-    cudaMallocOperands(void *dev_ptr, size_t size): cudaOperands(cudaMallocOp), dev_ptr(dev_ptr), size(size) {}
-    ~cudaMallocOperands() {}
+    hcMallocOperands(): hcOperands(hcMallocOp) {}
+    hcMallocOperands(void *dev_ptr, size_t size): hcOperands(hcMallocOp), dev_ptr(dev_ptr), size(size) {}
+    ~hcMallocOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dev_ptr == fake_addr) {
             dev_ptr = ptr;
@@ -172,16 +171,16 @@ struct cudaMallocOperands: public cudaOperands {
     }
 };
 
-struct cudaMemcpyOperands: public cudaOperands {
+struct hcMemcpyOperands: public hcOperands {
     void *dst;
     void *src;
     size_t size;
     cudaMemcpyKind kind;
 
-    cudaMemcpyOperands(): cudaOperands(cudaMemcpyOp) {}
-    cudaMemcpyOperands(void *dst, void *src, size_t size, cudaMemcpyKind kind): 
-        cudaOperands(cudaMemcpyOp), dst(dst), src(src), size(size), kind(kind) {}
-    ~cudaMemcpyOperands() {}
+    hcMemcpyOperands(): hcOperands(hcMemcpyOp) {}
+    hcMemcpyOperands(void *dst, void *src, size_t size, cudaMemcpyKind kind): 
+        hcOperands(hcMemcpyOp), dst(dst), src(src), size(size), kind(kind) {}
+    ~hcMemcpyOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if ((kind == cudaMemcpyHostToDevice || kind == cudaMemcpyDeviceToDevice) && dst == fake_addr) {
             dst = ptr;
@@ -192,15 +191,15 @@ struct cudaMemcpyOperands: public cudaOperands {
     }
 };
 
-struct cudaMemsetOperands: public cudaOperands {
+struct hcMemsetOperands: public hcOperands {
     void *dst;
     int value;
     size_t size;
 
-    cudaMemsetOperands(): cudaOperands(cudaMemsetOp) {}
-    cudaMemsetOperands(void *dst, int value, size_t size): 
-        cudaOperands(cudaMemsetOp), dst(dst), value(value), size(size) {}
-    ~cudaMemsetOperands() {}
+    hcMemsetOperands(): hcOperands(hcMemsetOp) {}
+    hcMemsetOperands(void *dst, int value, size_t size): 
+        hcOperands(hcMemsetOp), dst(dst), value(value), size(size) {}
+    ~hcMemsetOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dst == fake_addr) {
             dst = ptr;
@@ -208,12 +207,12 @@ struct cudaMemsetOperands: public cudaOperands {
     }
 };
 
-struct cudaFreeOperands: public cudaOperands {
+struct hcFreeOperands: public hcOperands {
     void *dev_ptr;
 
-    cudaFreeOperands(): cudaOperands(cudaFreeOp) {}
-    cudaFreeOperands(void *dev_ptr): cudaOperands(cudaFreeOp), dev_ptr(dev_ptr) {}
-    ~cudaFreeOperands() {}
+    hcFreeOperands(): hcOperands(hcFreeOp) {}
+    hcFreeOperands(void *dev_ptr): hcOperands(hcFreeOp), dev_ptr(dev_ptr) {}
+    ~hcFreeOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dev_ptr == fake_addr) {
             dev_ptr = ptr;

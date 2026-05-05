@@ -210,28 +210,28 @@ void Runtime::register_real_addr(void *real_addr, uint64_t size) {
 void Runtime::register_fake_addr(void *fake_addr, uint64_t size) {
     assert(fake_addr_size_map.find(fake_addr) == fake_addr_size_map.end());
     fake_addr_size_map[fake_addr] = size;
-    fake_addr_op_map[fake_addr] = std::vector<cudaOperands *>();
+    fake_addr_op_map[fake_addr] = std::vector<hcOperands *>();
 }
 
-// Register the CUDA operation to the runtime
-void Runtime::register_cuda_operation(cudaOperands *op) {
-    lazy_cuda_operations.push_back(op);
-    if (op->opKind == cudaMallocOp) {
-        cudaMallocOperands *malloc_op = (cudaMallocOperands *)op;
+// Register the HC operation to the runtime
+void Runtime::register_hc_operation(hcOperands *op) {
+    lazy_hc_operations.push_back(op);
+    if (op->opKind == hcMallocOp) {
+        hcMallocOperands *malloc_op = (hcMallocOperands *)op;
         assert(is_fake_addr((void *)(malloc_op->dev_ptr)));
-        RUNTIME_LOG("Register fake addr %p to cudaMalloc operation", malloc_op->dev_ptr);
-        lazy_cudaMalloc_operations.push_back(malloc_op);
+        RUNTIME_LOG("Register fake addr %p to hcMalloc operation", malloc_op->dev_ptr);
+        lazy_hcMalloc_operations.push_back(malloc_op);
         fake_addr_op_map[malloc_op->dev_ptr].push_back(op);
     }
     else {
         // Register the operation to the fake address.
         // Some operands may be updated by `fakeAddrLoopup`.
         switch (op->opKind) {
-            case cudaMallocOp: {
+            case hcMallocOp: {
                 break;
             }
-            case cudaMemcpyOp: {
-                cudaMemcpyOperands *memcpy_op = (cudaMemcpyOperands *)op;
+            case hcMemcpyOp: {
+                hcMemcpyOperands *memcpy_op = (hcMemcpyOperands *)op;
                 if (memcpy_op->kind == cudaMemcpyHostToDevice || memcpy_op->kind == cudaMemcpyDeviceToDevice) {
                     // assert(is_fake_addr(memcpy_op->dst));
                     // fake_addr_op_map[memcpy_op->dst].push_back(op);
@@ -248,18 +248,18 @@ void Runtime::register_cuda_operation(cudaOperands *op) {
                 }
                 break;
             }
-            case cudaMemsetOp: {
-                cudaMemsetOperands *memset_op = (cudaMemsetOperands *)op;
+            case hcMemsetOp: {
+                hcMemsetOperands *memset_op = (hcMemsetOperands *)op;
                 // assert(is_fake_addr(memset_op->dst));
                 // fake_addr_op_map[memset_op->dst].push_back(op);
                 if (is_fake_addr(memset_op->dst)) {
                     fake_addr_op_map[memset_op->dst].push_back(op);
                 }
-                RUNTIME_LOG("Register fake addr %p to memset operation", memset_op->dst);
+                RUNTIME_LOG("Register fake addr %p to hcMemset operation", memset_op->dst);
                 break;
             }
-            case cudaFreeOp: {
-                cudaFreeOperands *free_op = (cudaFreeOperands *)op;
+            case hcFreeOp: {
+                hcFreeOperands *free_op = (hcFreeOperands *)op;
                 // assert(is_fake_addr(free_op->dev_ptr));
                 // fake_addr_op_map[free_op->dev_ptr].push_back(op);
                 if (is_fake_addr(free_op->dev_ptr)) {
@@ -277,7 +277,7 @@ void Runtime::register_cuda_operation(cudaOperands *op) {
 
 void Runtime::execute_lazy_operations() {
     // Allocate GPU memory
-    for (auto malloc_op: lazy_cudaMalloc_operations) {
+    for (auto malloc_op: lazy_hcMalloc_operations) {
         void *fake_addr = malloc_op->dev_ptr;
         void *real_addr = nullptr;
         uint64_t size = malloc_op->size;
@@ -289,29 +289,29 @@ void Runtime::execute_lazy_operations() {
         RUNTIME_LOG("Allocate fake addr %p to real addr %p", fake_addr, real_addr);
     }
 
-    // Execute CUDA operations
-    for (auto op: lazy_cuda_operations) {
+    // Execute HC operations
+    for (auto op: lazy_hc_operations) {
         switch (op->opKind) {
-            case cudaMallocOp: {
+            case hcMallocOp: {
                 break;
             }
-            case cudaMemcpyOp: {
-                cudaMemcpyOperands *memcpy_op = (cudaMemcpyOperands *)op;
+            case hcMemcpyOp: {
+                hcMemcpyOperands *memcpy_op = (hcMemcpyOperands *)op;
                 void *dst = get_real_addr(memcpy_op->dst);
                 void *src = get_real_addr(memcpy_op->src);
                 RUNTIME_LOG("Execute memcpy operation from %p to %p", src, dst);
                 CUDA_SAFE_CALL(hcMemcpy(dst, src, memcpy_op->size, (hcMemcpyKind)memcpy_op->kind));
                 break;
             }
-            case cudaMemsetOp: {
-                cudaMemsetOperands *memset_op = (cudaMemsetOperands *)op;
+            case hcMemsetOp: {
+                hcMemsetOperands *memset_op = (hcMemsetOperands *)op;
                 void *dst = get_real_addr(memset_op->dst);
                 RUNTIME_LOG("Execute memset operation on real addr %p", dst);
                 CUDA_SAFE_CALL(hcMemset(dst, memset_op->value, memset_op->size));
                 break;
             }
-            case cudaFreeOp: {
-                cudaFreeOperands *free_op = (cudaFreeOperands *)op;
+            case hcFreeOp: {
+                hcFreeOperands *free_op = (hcFreeOperands *)op;
                 void *real_addr = free_op->dev_ptr;
                 assert(real_addr_fake_addr_map.find(real_addr) != real_addr_fake_addr_map.end() && "real address must be allocated");
                 if (real_addr_fake_addr_map.find(real_addr) != real_addr_fake_addr_map.end()) {
@@ -331,11 +331,11 @@ void Runtime::execute_lazy_operations() {
             }
         }
     }
-    for (cudaOperands *cuda_op : lazy_cuda_operations) {
-        delete cuda_op;
+    for (hcOperands *hc_op : lazy_hc_operations) {
+        delete hc_op;
     }
-    lazy_cuda_operations.clear();
-    lazy_cudaMalloc_operations.clear();
+    lazy_hc_operations.clear();
+    lazy_hcMalloc_operations.clear();
     delta_allocated_memory = cummulate_memory_usage() - last_allocated_memory;
     last_allocated_memory = cummulate_memory_usage();
     RUNTIME_LOG("delta_allocated_memory is %ld in execute_lazy_operations", delta_allocated_memory);
