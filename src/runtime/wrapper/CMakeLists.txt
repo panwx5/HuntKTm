@@ -5,7 +5,7 @@ add_library(Wrapper SHARED
 target_compile_features(Wrapper PRIVATE cxx_range_for cxx_auto_type)
 find_library(
     CUDART_LIBRARY
-    NAMES hcruntime htc-runtime64 cudart
+    NAMES hcruntime htc-runtime64
     HINTS
         ${HPCC_PATH}/lib64
         ${HPCC_PATH}/lib

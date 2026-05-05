@@ -10,7 +10,6 @@
 #include <unistd.h>
 #include <errno.h>
 #include <signal.h>
-#include <cuda.h>
 #include <hcr/hc_runtime_api.h>
 #include "runtime/common/common.h"
 

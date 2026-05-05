@@ -81,9 +81,20 @@ check_build_status_and_copy() {
     fi
 }
 
-check_build_status_and_copy "${SCHEDULERPASS_DIR}" "${LIB_SCHEDULER}"
-check_build_status_and_copy "${WRAPPERPASS_DIR}" "${LIB_WRAPPERPASS}"
-check_build_status_and_copy "${WRAPPERPASS_DIR}" "${LIB_WRAPPERMEMORYPASS}"
+copy_if_built() {
+    OBJ_DIR=$1
+    OBJ_LIB=$2
+    if [ -s "${BUILD_DIR}/src/${OBJ_DIR}/${OBJ_LIB}" ]; then
+        echo "${OBJ_LIB} is built successfully"
+        cp "${BUILD_DIR}/src/${OBJ_DIR}/${OBJ_LIB}" "${LIB_DIR}"
+    else
+        echo "${OBJ_LIB} is skipped or not built"
+    fi
+}
+
+copy_if_built "${SCHEDULERPASS_DIR}" "${LIB_SCHEDULER}"
+copy_if_built "${WRAPPERPASS_DIR}" "${LIB_WRAPPERPASS}"
+copy_if_built "${WRAPPERPASS_DIR}" "${LIB_WRAPPERMEMORYPASS}"
 check_build_status_and_copy "${WRAPPER_DIR}" "${LIB_WRAPPER}"
 cp ${LIB_DIR}/${LIB_WRAPPER} ${LD_DIR}
 cp ${BUILD_DIR}/src/${SCHEDULER_DIR}/${SCHEDULER_NAME} ${OUTPUT_PATH}

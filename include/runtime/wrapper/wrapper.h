@@ -4,7 +4,6 @@
 #include <bits/stdint-uintn.h>
 #include <cstdio>
 #include <ctime>
-#include <cuda.h>
 #include <hcr/hc_runtime_api.h>
 
 using cudaError_t = hcError_t;
@@ -19,6 +18,9 @@ static constexpr auto cudaSuccess = hcSuccess;
 static constexpr auto cudaMemcpyHostToDevice = hcMemcpyHostToDevice;
 static constexpr auto cudaMemcpyDeviceToHost = hcMemcpyDeviceToHost;
 static constexpr auto cudaMemcpyDeviceToDevice = hcMemcpyDeviceToDevice;
+static constexpr auto cudaMemAllocationTypePinned = hcMemAllocationTypePinned;
+static constexpr auto cudaMemLocationTypeDevice = hcMemLocationTypeDevice;
+static constexpr auto cudaMemPoolAttrReleaseThreshold = hcMemPoolAttrReleaseThreshold;
 
 #ifdef WRAPPER_DEBUG
 #define WRAPPER_LOG(format, ...)                                                \

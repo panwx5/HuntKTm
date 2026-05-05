@@ -12,14 +12,20 @@ set(CU_BRIDGE_PATH "/opt/hpcc-3.3.0/tools/cu-bridge" CACHE PATH "Metax cu-bridge
 set(CUDA_INCLUDE_DIRS "${CU_BRIDGE_PATH}/include" CACHE PATH "CUDA compatibility include directory")
 
 option(HUNTKTM_DISABLE_ASYNC_MEMPOOL "Disable async allocation and mempool paths for Metax bring-up" ON)
+option(HUNTKTM_BUILD_PASSES "Build LLVM-based HuntKTm passes when LLVM development files are available" ON)
 
-find_package(LLVM 14.0.6 REQUIRED CONFIG)
-message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
-message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
-include_directories(${LLVM_INCLUDE_DIRS})
-link_directories(${LLVM_LIBRARY_DIRS})
-separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
-add_definitions(${LLVM_DEFINITIONS_LIST})
+find_package(LLVM CONFIG QUIET)
+if(LLVM_FOUND)
+    message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
+    message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
+    include_directories(${LLVM_INCLUDE_DIRS})
+    link_directories(${LLVM_LIBRARY_DIRS})
+    separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
+    add_definitions(${LLVM_DEFINITIONS_LIST})
+else()
+    message(WARNING "LLVM development package not found; LLVM passes will be skipped in this build.")
+    set(HUNTKTM_BUILD_PASSES OFF CACHE BOOL "Build LLVM-based HuntKTm passes when LLVM development files are available" FORCE)
+endif()
 
 
 

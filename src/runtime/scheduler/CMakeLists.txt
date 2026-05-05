@@ -10,7 +10,7 @@ message("libstatus directory: ${CMAKE_SOURCE_DIR}/libstatus")
 message("CUDA include directory: ${CUDA_INCLUDE_DIRS}")
 find_library(
     CUDART_LIBRARY
-    NAMES hcruntime htc-runtime64 cudart
+    NAMES hcruntime htc-runtime64
     HINTS
         ${HPCC_PATH}/lib64
         ${HPCC_PATH}/lib

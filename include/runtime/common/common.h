@@ -8,7 +8,6 @@
 #include <pthread.h>
 #include <sys/types.h>
 #include <semaphore.h>
-#include <cuda.h>
 #include <hcr/hc_runtime_api.h>
 #include <ctime>
 #include <iomanip>
@@ -39,6 +38,8 @@ using cudaStream_t = hcStream_t;
 using cudaEvent_t = hcEvent_t;
 using cudaMemcpyKind = hcMemcpyKind;
 using cudaDeviceProp = hcDeviceProp_t;
+using cudaMemPool_t = hcMemPool_t;
+using cudaMemPoolProps = hcMemPoolProps;
 
 // Task resource requirement
 struct TaskReq {

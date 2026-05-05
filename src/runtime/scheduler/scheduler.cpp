@@ -132,7 +132,7 @@ void Scheduler::init_scheduler_status() {
 
     SCHEDULER_LOG("Initialized scheduler status");
 
-    CUDA_SAFE_CALL(cudaGetDeviceCount(&num_gpus));
+    CUDA_SAFE_CALL(hcGetDeviceCount(&num_gpus));
     if (num_gpus == 0) {
         SCHEDULER_LOG("No GPUs found\n");
         assert(false && "No GPUs found");
@@ -155,7 +155,7 @@ void Scheduler::init_scheduler_status() {
 void Scheduler::init_device_status() {
     for (int i = 0; i < num_gpus; i ++) {
         cudaDeviceProp prop;
-        CUDA_SAFE_CALL(cudaGetDeviceProperties(&prop, i));
+        CUDA_SAFE_CALL(hcGetDeviceProperties(&prop, i));
         device_status[i].num_free_streams = MAX_STREAMS_PER_GPU;
         device_status[i].num_running_tasks = 0;
         device_status[i].num_pending_tasks = 0;
@@ -234,7 +234,7 @@ void Scheduler::print_status() {
 
     for (int i = 0; i < num_gpus; i++) {
         cudaDeviceProp prop;
-        cudaGetDeviceProperties(&prop, i);
+        hcGetDeviceProperties(&prop, i);
         fprintf(stderr, "GPU %d: %s\n", i, prop.name);
         fprintf(stderr, "  - Compute Capability: %d.%d\n", prop.major, prop.minor);
         fprintf(stderr, "  - Total Global Memory: %lu GBs\n", prop.totalGlobalMem / 1024 / 1024 / 1024);
