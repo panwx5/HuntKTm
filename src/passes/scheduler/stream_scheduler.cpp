@@ -98,7 +98,7 @@ namespace{
         // Reorder basic blocks before building sequence graph
         for (auto &F : M) {
             std::set<BasicBlock *> visited;
-            for (auto &BB : F.getBasicBlockList()) {
+            for (auto &BB : F) {
                 if (visited.find(&BB) != visited.end()) {
                     continue;
                 }

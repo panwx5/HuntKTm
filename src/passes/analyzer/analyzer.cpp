@@ -896,7 +896,7 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
                 mallocAsyncArgs.push_back(memObj->getSize());
             }
             mallocAsyncArgs.push_back(loadStream);
-            Type *voidPtrTy = PointerType::getUnqual(Type::getInt8PtrTy(M.getContext()));
+            Type *voidPtrTy = PointerType::getUnqual(getI8PtrTy(M.getContext()));
             if (mallocAsyncArgs[0]->getType() != voidPtrTy) {
                 // dbgs() << "Bitcast malloc argument" << *(mallocAsyncArgs[0]);
                 AllocaInst *target = dyn_cast<AllocaInst>(mallocAsyncArgs[0]);
@@ -1622,7 +1622,7 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
     bool changed = false;
     // Remove dead code
     for (auto &F : M) {
-        auto &bbList = F;
+        auto &bbList = F.getBasicBlockList();
         SmallVector<Instruction *> toRemoveInstr;
         for (auto BB = bbList.rbegin(); BB != bbList.rend(); ++BB) {
             for (auto it = (*BB).rbegin(); it != (*BB).rend(); ++it) {
@@ -1662,10 +1662,8 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
 }
 
 bool TaskAnalyzerPass::isDim3Struct(Type *Ty) {
-  if (auto *pointerTy = dyn_cast<PointerType>(Ty)) {
-    if (!pointerTy->isOpaque())
-      Ty = pointerTy->getNonOpaquePointerElementType();
-  }
+  if (isa<PointerType>(Ty))
+    return false;
   if (!isa<StructType>(Ty) || dyn_cast<StructType>(Ty)->isLiteral())
     return false;
   return dyn_cast<StructType>(Ty)->getStructName() == "struct.dim3";
