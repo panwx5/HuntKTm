@@ -690,10 +690,10 @@ bool TaskAnalyzerPass::analyzeMemoryRequirement(Module &M) {
 bool TaskAnalyzerPass::analyzeThreadRequirement(Module &M) {
     for (auto kernelInvokePair : result.kernelInvokeMap) {
         KernelInvoke *invokeInfo = kernelInvokePair.second;
-        CallInst *cudaPush = invokeInfo->cudaPush;
+        CallInst *launchPrepare = invokeInfo->launchPrepare;
 
         // Find grid dim ctor
-        Instruction *instr = dyn_cast<Instruction>(cudaPush->getArgOperand(0));
+        Instruction *instr = dyn_cast<Instruction>(launchPrepare->getArgOperand(0));
         assert(instr && "GridDim ctor not found");
         LoadInst *load = dyn_cast<LoadInst>(instr);
         assert(load && "xxx");
@@ -705,7 +705,7 @@ bool TaskAnalyzerPass::analyzeThreadRequirement(Module &M) {
         invokeInfo->gridDim.retriveDim();
 
         // Find block dim ctor
-        instr = dyn_cast<Instruction>(cudaPush->getArgOperand(2));
+        instr = dyn_cast<Instruction>(launchPrepare->getArgOperand(2));
         assert(instr && "GridDim ctor not found");
         load = dyn_cast<LoadInst>(instr);
         assert(load && "xxx");
@@ -819,7 +819,7 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
         }
     }
     earliestInvoke = result.getKernelInvoke(earliestNode->call);
-    insertPoint = earliestInvoke->getCudaPush();
+    insertPoint = earliestInvoke->getLaunchPrepare();
     // dbgs() << "Earliest node: " << *(earliestNode->call) << "\n";
     if (H2DMemcpyCall) {
         // dbgs() << "cudaMemcpyAsync (H2D): " << *H2DMemcpyCall << "\n";
@@ -974,7 +974,7 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
         }
         // dbgs() << "Adding synchronization between " << *insertPoint << " and " << *(node->call) << "\n";
         assert(result.getKernelInvoke(node->call) && "KernelInvoke not found");
-        auto dstInsertPt = result.getKernelInvoke(node->call)->getCudaPush();
+        auto dstInsertPt = result.getKernelInvoke(node->call)->getLaunchPrepare();
         auto event = insertSyncBetween(insertPoint, H2DMemNode->stream, dstInsertPt, node->stream, M.getContext());
         StreamGraphEdge *edge = new StreamGraphEdge(event);
         // dbgs() << "CreateEdge: " << *insertPoint << " -> " << *(node->call) << "\n";

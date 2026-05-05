@@ -117,18 +117,18 @@ struct KernelInvoke {
     Dim gridDim;
     Dim blockDim;
     CallInst *invoke;
-    CallInst *cudaPush;
+    CallInst *launchPrepare;
     SmallVector<MemoryObj *> memoryObjs;
     GlobalVariable *stream;
     uint32_t numRegister;
     uint32_t numSharedMem;
 
     KernelInvoke() {}
-    KernelInvoke(CallInst *invoke, CallInst *cudaPush, GlobalVariable *stream=nullptr): 
-        invoke(invoke), cudaPush(cudaPush), stream(stream) {}
+    KernelInvoke(CallInst *invoke, CallInst *launchPrepare, GlobalVariable *stream=nullptr): 
+        invoke(invoke), launchPrepare(launchPrepare), stream(stream) {}
 
     CallInst *getInvoke() { return invoke; }
-    CallInst *getCudaPush() { return cudaPush; }
+    CallInst *getLaunchPrepare() { return launchPrepare; }
     void appendMemoryObj(MemoryObj *obj) { memoryObjs.push_back(obj); }
 };
 
