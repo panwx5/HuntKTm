@@ -292,9 +292,9 @@ struct AnalysisResult {
     uint32_t numThreadsPerBlock;
     uint64_t memoryAlloc;
     SmallVector<CallInst *> kernelInvokes;
-    SmallVector<CallInst *> cudaCalls;
-    SmallVector<CallInst *> cudaStreamCreateCalls;
-    SmallVector<CallInst *> cudaEventCreateCalls;
+    SmallVector<CallInst *> runtimeCalls;
+    SmallVector<CallInst *> hcStreamCreateCalls;
+    SmallVector<CallInst *> hcEventCreateCalls;
     std::unordered_map<CallInst *, KernelInvoke *> kernelInvokeMap;
     std::unordered_map<CallInst *, SmallVector<CallInst *, 1>> mallocMap;
     std::unordered_map<CallInst *, SmallVector<Value *, 4>> threadSizeMap;
@@ -368,21 +368,21 @@ struct TaskAnalyzerPass: public ModulePass {
 
 private:
     AnalysisResult result;
-    FunctionCallee cudaPredictPeakMemory;
-    FunctionCallee cudaTaskSchedule;
-    FunctionCallee cudaTaskScheduleLazy;
-    FunctionCallee cudaLaunchKernelPrepare;
+    FunctionCallee hcPredictPeakMemory;
+    FunctionCallee hcTaskSchedule;
+    FunctionCallee hcTaskScheduleLazy;
+    FunctionCallee hcLaunchKernelPrepare;
     FunctionCallee fakeAddrLookup;
-    FunctionCallee cudaMallocFunc;
-    FunctionCallee cudaMallocAsyncFunc;
-    FunctionCallee cudaFreeAsyncFunc;
-    FunctionCallee cudaEventCreateFunc;
-    FunctionCallee cudaEventRecordFunc;
-    FunctionCallee cudaStreamWaitEventFunc;
-    FunctionCallee cudaMemPoolCreateFunc;
-    FunctionCallee cudaMemPoolSetAttributeFunc;
-    FunctionCallee cudaMemPoolMallocFunc;
-    FunctionCallee cudaStreamSetMemPoolFunc;
+    FunctionCallee hcMallocFunc;
+    FunctionCallee hcMallocAsyncFunc;
+    FunctionCallee hcFreeAsyncFunc;
+    FunctionCallee hcEventCreateFunc;
+    FunctionCallee hcEventRecordFunc;
+    FunctionCallee hcStreamWaitEventFunc;
+    FunctionCallee hcMemPoolCreateFunc;
+    FunctionCallee hcMemPoolSetAttributeFunc;
+    FunctionCallee hcMemPoolMallocFunc;
+    FunctionCallee hcStreamSetMemPoolFunc;
 
     DominatorTree DT;
     PostDominatorTree PDT;

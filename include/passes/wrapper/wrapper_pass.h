@@ -65,18 +65,18 @@ public:
     // void insertCudaFinalize(Module &M);
 private:
     // wrapper functions
-    FunctionCallee cudaMallocWrapper;
-    FunctionCallee cudaMallocAsyncWrapper;
-    FunctionCallee cudaStreamCreateWrapper;
-    FunctionCallee cudaMemcpyWrapper;
-    FunctionCallee cudaMemcpyAsyncWrapper;
-    FunctionCallee cudaMemsetWrapper;
-    FunctionCallee cudaFreeWrapper;
-    FunctionCallee cudaFreeAsyncWrapper;
-    FunctionCallee cudaLaunchKernelWrapper;
-    FunctionCallee cudaEventCreateWrapper;
-    FunctionCallee cudaEventRecordWrapper;
-    FunctionCallee cudaStreamWaitEventWrapper;
+    FunctionCallee hcMallocWrapper;
+    FunctionCallee hcMallocAsyncWrapper;
+    FunctionCallee hcStreamCreateWrapper;
+    FunctionCallee hcMemcpyWrapper;
+    FunctionCallee hcMemcpyAsyncWrapper;
+    FunctionCallee hcMemsetWrapper;
+    FunctionCallee hcFreeWrapper;
+    FunctionCallee hcFreeAsyncWrapper;
+    FunctionCallee hcLaunchKernelWrapper;
+    FunctionCallee hcEventCreateWrapper;
+    FunctionCallee hcEventRecordWrapper;
+    FunctionCallee hcStreamWaitEventWrapper;
 };
 
 

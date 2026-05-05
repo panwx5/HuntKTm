@@ -24,7 +24,7 @@ void WrapperPass::createCudaMallocWrapper(Module &M) {
     Type *sizeTy = Type::getInt64Ty(context);
     SmallVector<Type*, 2> cudaMallocArgs = {voidPtrTy, sizeTy};
     FunctionType *cudaMallocTy = FunctionType::get(retTy, cudaMallocArgs, false);
-    cudaMallocWrapper = M.getOrInsertFunction("cudaMallocWrapper", cudaMallocTy);
+    hcMallocWrapper = M.getOrInsertFunction("hcMallocWrapper", cudaMallocTy);
 }
 
 void WrapperPass::createCudaMallocAsyncWrapper(Module &M) {
@@ -32,15 +32,15 @@ void WrapperPass::createCudaMallocAsyncWrapper(Module &M) {
     Type *retTy = Type::getInt32Ty(context);
     Type *voidPtrTy = Type::getInt8PtrTy(context)->getPointerTo();
     Type *sizeTy = Type::getInt64Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     SmallVector<Type*, 3> cudaMallocAsyncArgs = {voidPtrTy, sizeTy, streamStructPtTy};
     FunctionType *cudaMallocAsyncTy = FunctionType::get(retTy, cudaMallocAsyncArgs, false);
-    cudaMallocAsyncWrapper = M.getOrInsertFunction("cudaMallocAsyncWrapper", cudaMallocAsyncTy);
+    hcMallocAsyncWrapper = M.getOrInsertFunction("hcMallocAsyncWrapper", cudaMallocAsyncTy);
 }
 
 void WrapperPass::createCudaStreamCreateWrapper(Module &M) {
@@ -49,17 +49,17 @@ void WrapperPass::createCudaStreamCreateWrapper(Module &M) {
     Type *voidPtrTy = Type::getInt8PtrTy(context);
     Type *sizeTy = Type::getInt64Ty(context);
     Type *intTy = Type::getInt32Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     streamStructPtTy = PointerType::getUnqual(streamStructPtTy);
 
     SmallVector<Type*, 1> cudaStreamCreateArgs = {streamStructPtTy};
     FunctionType *cudaStreamCreateTy = FunctionType::get(retTy, cudaStreamCreateArgs, false);
-    cudaStreamCreateWrapper = M.getOrInsertFunction("cudaStreamCreateWrapper", cudaStreamCreateTy);
+    hcStreamCreateWrapper = M.getOrInsertFunction("hcStreamCreateWrapper", cudaStreamCreateTy);
 }
 
 void WrapperPass::createCudaMemcpyWrapper(Module &M) {
@@ -70,7 +70,7 @@ void WrapperPass::createCudaMemcpyWrapper(Module &M) {
     Type *intTy = Type::getInt32Ty(context);
     SmallVector<Type*, 4> cudaMemcpyArgs = {voidPtrTy, voidPtrTy, sizeTy, intTy};
     FunctionType *cudaMemcpyTy = FunctionType::get(retTy, cudaMemcpyArgs, false);
-    cudaMemcpyWrapper = M.getOrInsertFunction("cudaMemcpyWrapper", cudaMemcpyTy);
+    hcMemcpyWrapper = M.getOrInsertFunction("hcMemcpyWrapper", cudaMemcpyTy);
 }
 
 void WrapperPass::createCudaMemcpyAsyncWrapper(Module &M) {
@@ -79,16 +79,16 @@ void WrapperPass::createCudaMemcpyAsyncWrapper(Module &M) {
     Type *voidPtrTy = Type::getInt8PtrTy(context);
     Type *sizeTy = Type::getInt64Ty(context);
     Type *intTy = Type::getInt32Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
 
     SmallVector<Type*, 5> cudaMemcpyAsyncArgs = {voidPtrTy, voidPtrTy, sizeTy, intTy, streamStructPtTy};
     FunctionType *cudaMemcpyAsyncTy = FunctionType::get(retTy, cudaMemcpyAsyncArgs, false);
-    cudaMemcpyAsyncWrapper = M.getOrInsertFunction("cudaMemcpyAsyncWrapper", cudaMemcpyAsyncTy);
+    hcMemcpyAsyncWrapper = M.getOrInsertFunction("hcMemcpyAsyncWrapper", cudaMemcpyAsyncTy);
 }
 
 void WrapperPass::createCudaMemsetWrapper(Module &M) {
@@ -99,7 +99,7 @@ void WrapperPass::createCudaMemsetWrapper(Module &M) {
     Type *sizeTy = Type::getInt64Ty(context);
     SmallVector<Type*, 4> cudaMemsetArgs = {voidPtrTy, intTy, sizeTy};
     FunctionType *cudaMemsetTy = FunctionType::get(retTy, cudaMemsetArgs, false);
-    cudaMemsetWrapper = M.getOrInsertFunction("cudaMemsetWrapper", cudaMemsetTy);
+    hcMemsetWrapper = M.getOrInsertFunction("hcMemsetWrapper", cudaMemsetTy);
 }
 
 void WrapperPass::createCudaFreeWrapper(Module &M) {
@@ -108,22 +108,22 @@ void WrapperPass::createCudaFreeWrapper(Module &M) {
     Type *voidPtrTy = Type::getInt8PtrTy(context);
     SmallVector<Type*, 1> cudaFreeArgs = {voidPtrTy};
     FunctionType *cudaFreeTy = FunctionType::get(retTy, cudaFreeArgs, false);
-    cudaFreeWrapper = M.getOrInsertFunction("cudaFreeWrapper", cudaFreeTy);
+    hcFreeWrapper = M.getOrInsertFunction("hcFreeWrapper", cudaFreeTy);
 }
 
 void WrapperPass::createCudaFreeAsyncWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
     Type *voidPtrTy = Type::getInt8PtrTy(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     SmallVector<Type*, 2> cudaFreeAsyncArgs = {voidPtrTy, streamStructPtTy};
     FunctionType *cudaFreeAsyncTy = FunctionType::get(retTy, cudaFreeAsyncArgs, false);
-    cudaFreeAsyncWrapper = M.getOrInsertFunction("cudaFreeAsyncWrapper", cudaFreeAsyncTy);
+    hcFreeAsyncWrapper = M.getOrInsertFunction("hcFreeAsyncWrapper", cudaFreeAsyncTy);
 }
 
 void WrapperPass::createCudaLaunchKernelWrapper(Module &M) {
@@ -134,56 +134,56 @@ void WrapperPass::createCudaLaunchKernelWrapper(Module &M) {
     Type *dim3Int32Ty = Type::getInt32Ty(context);
     Type *argTy = PointerType::getUnqual(PointerType::getUnqual(Type::getInt8Ty(context)));
     Type *shmSizeTy = Type::getInt64Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     
-    // Type *streamTy = PointerType::getUnqual(StructType::getTypeByName(context, "struct.CUstream_st"));
+    // Type *streamTy = PointerType::getUnqual(StructType::getTypeByName(context, "struct.hcStream_st"));
     Type *streamTy = PointerType::getUnqual(streamStructTy);
     SmallVector<Type*, 8> cudaLaunchArgs = {KernelFuncPtrTy, dim3Int64Ty, dim3Int32Ty, dim3Int64Ty, dim3Int32Ty, argTy, shmSizeTy, streamTy};
     FunctionType *cudaLaunchTy = FunctionType::get(retTy, cudaLaunchArgs, false);
-    cudaLaunchKernelWrapper = M.getOrInsertFunction("cudaLaunchKernelWrapper", cudaLaunchTy);
+    hcLaunchKernelWrapper = M.getOrInsertFunction("hcLaunchKernelWrapper", cudaLaunchTy);
 }
 
 void WrapperPass::createCudaEventCreateWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    StructType *eventStructTy = StructType::getTypeByName(context, "struct.CUevent_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *eventStructTy = StructType::getTypeByName(context, "struct.hcEvent_st");
+    // struct.hcEvent_st is not defined in the program
     if (eventStructTy == nullptr) {
-        eventStructTy = StructType::create(context, "struct.CUevent_st");
+        eventStructTy = StructType::create(context, "struct.hcEvent_st");
     }
     Type *eventStructPtTy = PointerType::getUnqual(eventStructTy);
     eventStructPtTy = PointerType::getUnqual(eventStructPtTy);
 
     SmallVector<Type*, 1> cudaEventCreateArgs = {eventStructPtTy};
     FunctionType *cudaEventCreateTy = FunctionType::get(retTy, cudaEventCreateArgs, false);
-    cudaEventCreateWrapper = M.getOrInsertFunction("cudaEventCreateWrapper", cudaEventCreateTy);
+    hcEventCreateWrapper = M.getOrInsertFunction("hcEventCreateWrapper", cudaEventCreateTy);
 }
 
 void WrapperPass::createCudaEventRecordWrapper(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
     Type *voidPtrTy = Type::getInt8PtrTy(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
 
-    StructType *eventStructTy = StructType::getTypeByName(context, "struct.CUevent_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *eventStructTy = StructType::getTypeByName(context, "struct.hcEvent_st");
+    // struct.hcEvent_st is not defined in the program
     if (eventStructTy == nullptr) {
-        eventStructTy = StructType::create(context, "struct.CUevent_st");
+        eventStructTy = StructType::create(context, "struct.hcEvent_st");
     }
     Type *eventStructPtTy = PointerType::getUnqual(eventStructTy);
 
     SmallVector<Type*, 2> cudaEventRecordArgs = {eventStructPtTy, streamStructPtTy};
     FunctionType *cudaEventRecordTy = FunctionType::get(retTy, cudaEventRecordArgs, false);
-    cudaEventRecordWrapper = M.getOrInsertFunction("cudaEventRecordWrapper", cudaEventRecordTy);
+    hcEventRecordWrapper = M.getOrInsertFunction("hcEventRecordWrapper", cudaEventRecordTy);
 }
 
 void WrapperPass::createCudaStreamWaitEventWrapper(Module &M) {
@@ -191,23 +191,23 @@ void WrapperPass::createCudaStreamWaitEventWrapper(Module &M) {
     Type *retTy = Type::getInt32Ty(context);
     Type *flagTy = Type::getInt32Ty(context);
     Type *voidPtrTy = Type::getInt8PtrTy(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
 
-    StructType *eventStructTy = StructType::getTypeByName(context, "struct.CUevent_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *eventStructTy = StructType::getTypeByName(context, "struct.hcEvent_st");
+    // struct.hcStream_st is not defined in the program
     if (eventStructTy == nullptr) {
-        eventStructTy = StructType::create(context, "struct.CUevent_st");
+        eventStructTy = StructType::create(context, "struct.hcEvent_st");
     }
     Type *eventStructPtTy = PointerType::getUnqual(eventStructTy);
 
     SmallVector<Type*, 2> cudaStreamWaitEventArgs = {streamStructPtTy, eventStructPtTy, flagTy};
     FunctionType *cudaStreamWaitEventTy = FunctionType::get(retTy, cudaStreamWaitEventArgs, false);
-    cudaStreamWaitEventWrapper = M.getOrInsertFunction("cudaStreamWaitEventWrapper", cudaStreamWaitEventTy);
+    hcStreamWaitEventWrapper = M.getOrInsertFunction("hcStreamWaitEventWrapper", cudaStreamWaitEventTy);
 }
 
 void WrapperPass::replaceCudaWrapper(IRBuilder<> &builder, CallInst *callInst, FunctionCallee &callee) {
@@ -243,51 +243,51 @@ bool WrapperPass::runOnModule(Module &M) {
                     StringRef funcName = calledFunction->getName();
 
                     if (huntktm::isCudaMallocLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaMallocWrapper);
+                        replaceCudaWrapper(builder, callInst, hcMallocWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaMallocAsyncLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaMallocAsyncWrapper);
+                        replaceCudaWrapper(builder, callInst, hcMallocAsyncWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaStreamCreateLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaStreamCreateWrapper);
+                        replaceCudaWrapper(builder, callInst, hcStreamCreateWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaMemcpyLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaMemcpyWrapper);
+                        replaceCudaWrapper(builder, callInst, hcMemcpyWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaMemcpyAsyncLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaMemcpyAsyncWrapper);
+                        replaceCudaWrapper(builder, callInst, hcMemcpyAsyncWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaMemsetLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaMemsetWrapper);
+                        replaceCudaWrapper(builder, callInst, hcMemsetWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaFreeLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaFreeWrapper);
+                        replaceCudaWrapper(builder, callInst, hcFreeWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaFreeAsyncLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaFreeAsyncWrapper);
+                        replaceCudaWrapper(builder, callInst, hcFreeAsyncWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaLaunchKernelLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaLaunchKernelWrapper);
+                        replaceCudaWrapper(builder, callInst, hcLaunchKernelWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaEventCreateLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaEventCreateWrapper);
+                        replaceCudaWrapper(builder, callInst, hcEventCreateWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaEventRecordLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaEventRecordWrapper);
+                        replaceCudaWrapper(builder, callInst, hcEventRecordWrapper);
                         toErase.push_back(callInst);
                     }
                     else if (huntktm::isCudaStreamWaitEventLike(funcName.str())) {
-                        replaceCudaWrapper(builder, callInst, cudaStreamWaitEventWrapper);
+                        replaceCudaWrapper(builder, callInst, hcStreamWaitEventWrapper);
                         toErase.push_back(callInst);
                     }
                 }
