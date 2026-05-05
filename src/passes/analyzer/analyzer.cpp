@@ -1622,7 +1622,10 @@ bool TaskAnalyzerPass::removeDeadCode(Module &M) {
     bool changed = false;
     // Remove dead code
     for (auto &F : M) {
-        auto &bbList = F.getBasicBlockList();
+        SmallVector<BasicBlock *, 16> bbList;
+        for (auto &BB : F) {
+            bbList.push_back(&BB);
+        }
         SmallVector<Instruction *> toRemoveInstr;
         for (auto BB = bbList.rbegin(); BB != bbList.rend(); ++BB) {
             for (auto it = (*BB).rbegin(); it != (*BB).rend(); ++it) {
