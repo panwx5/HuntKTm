@@ -2,7 +2,51 @@
 #define _COMMON_H_
 
 #include <ctime>
+
+#ifdef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
+
+#include <cstdio>
+
+using nvmlReturn_t = int;
+using dcgmReturn_t = int;
+using nvmlDevice_t = int;
+using nvmlPstates_t = int;
+using dcgmHandle_t = int;
+using dcgmGpuGrp_t = int;
+using dcgmFieldGrp_t = int;
+using nvmlGpmMetricsGet_t = int;
+using nvmlGpmSample_t = int;
+
+static constexpr int NVML_SUCCESS = 0;
+static constexpr int DCGM_ST_OK = 0;
+
+inline const char *nvmlErrorString(nvmlReturn_t) { return "metax-stub"; }
+inline const char *errorString(dcgmReturn_t) { return "metax-stub"; }
+
+typedef struct nvmlUtilization_st {
+    unsigned int gpu;
+    unsigned int memory;
+} nvmlUtilization_t;
+
+typedef struct nvmlMemory_st {
+    unsigned long long total;
+    unsigned long long free;
+    unsigned long long used;
+} nvmlMemory_t;
+
+typedef struct nvmlMemory_v2_st {
+    unsigned long long total;
+    unsigned long long reserved;
+    unsigned long long free;
+    unsigned long long used;
+    unsigned int version;
+} nvmlMemory_v2_t;
+
+#else
+
 #include <nvml.h>
+
+#endif
 
 #ifndef NVML_RT_CALL
 #define NVML_RT_CALL( call )                                                                                           \

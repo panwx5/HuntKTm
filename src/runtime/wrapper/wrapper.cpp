@@ -8,6 +8,10 @@
 
 Runtime *R = nullptr;
 
+namespace {
+constexpr bool kDisableAsyncMempool = HUNTKTM_DISABLE_ASYNC_MEMPOOL != 0;
+}
+
 extern "C" {
 
 cudaError_t cudaMallocWrapper(void **dev_ptr, size_t size) {
@@ -28,6 +32,10 @@ cudaError_t cudaMallocWrapper(void **dev_ptr, size_t size) {
 }
 
 cudaError_t cudaMallocAsyncWrapper(void **dev_ptr, size_t size, cudaStream_t original_stream) {
+    if (kDisableAsyncMempool) {
+        (void)original_stream;
+        return cudaMallocWrapper(dev_ptr, size);
+    }
     if (R->is_lazy()) {
         assert(false && "cudaMallocAsyncWrapper is not implemented for lazy runtime yet.");
     }
@@ -110,6 +118,10 @@ cudaError_t cudaFreeWrapper(void *dev_ptr) {
 }
 
 cudaError_t cudaFreeAsyncWrapper(void *dev_ptr, cudaStream_t original_stream) {
+    if (kDisableAsyncMempool) {
+        (void)original_stream;
+        return cudaFreeWrapper(dev_ptr);
+    }
     if (R->is_lazy() || (R->was_lazy() && R->is_fake_addr(dev_ptr))) {
         assert(false && "cudaFreeAsyncWrapper is not implemented for lazy runtime yet.");
     }
@@ -154,6 +166,9 @@ cudaError_t cudaTaskSchedule(uint32_t num_threads, uint32_t num_reg, uint32_t nu
     WRAPPER_LOG("Task %d is scheduled to device %d", new_task.task_id, R->device_id);
 
     // Allocate memory pool
+    if (kDisableAsyncMempool) {
+        use_memory_pool = false;
+    }
     R->set_use_memory_pool(use_memory_pool);
     if (use_memory_pool) {
         cudaMemPool_t memPool;

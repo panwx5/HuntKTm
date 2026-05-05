@@ -1,9 +1,19 @@
 #include <fstream>
-#include <dcgm_agent.h>
+#include <cstdlib>
 #include "common.h"
 #include "system.h"
 
 GPUSystem::GPUSystem(std::string filename): fname(filename), loop(false) {
+#ifdef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
+    const char *env_num_devices = std::getenv("HUNTKTM_STUB_NUM_GPUS");
+    num_devices = env_num_devices ? std::max(1, std::atoi(env_num_devices)) : 1;
+    for (unsigned int i = 0; i < num_devices; i++) {
+        devices.push_back(new GPUDevice(static_cast<int>(i)));
+        fp32_utilizations.push_back(std::vector<double>());
+        mem_utilizations.push_back(std::vector<double>());
+        sm_utilizations.push_back(std::vector<double>());
+    }
+#else
     NVML_RT_CALL(nvmlInit());
     DCGM_RT_CALL(dcgmInit());
 
@@ -43,12 +53,14 @@ GPUSystem::GPUSystem(std::string filename): fname(filename), loop(false) {
     for (int i = 0; i < num_devices; i++) {
         devices.push_back(new GPUDevice(i));
     }
+#endif
 }
 
 GPUSystem::~GPUSystem() {
     for (int i = 0; i < num_devices; i++) {
         delete devices[i];
-    } 
+    }
+#ifndef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
     NVML_RT_CALL(nvmlShutdown());
 
     // stop DCGM
@@ -56,6 +68,7 @@ GPUSystem::~GPUSystem() {
     NVML_RT_CALL(dcgmGroupDestroy(dcgmHandle, groupId));
     NVML_RT_CALL(dcgmStopEmbedded(dcgmHandle));
     NVML_RT_CALL(dcgmShutdown());
+#endif
 }
 
 void GPUSystem::start() {
@@ -64,6 +77,7 @@ void GPUSystem::start() {
         std::time_t stamp = std::chrono::high_resolution_clock::now().time_since_epoch().count();
         timestamps.push_back(stamp);
         for (int i = 0; i < num_devices; i++) {
+#ifndef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
             // DCGM query
             dcgmFieldValue_v1 fieldValues[3];
             DCGM_RT_CALL(dcgmGetLatestValuesForFields(dcgmHandle, i, fieldIds, num_fields, fieldValues));
@@ -73,6 +87,11 @@ void GPUSystem::start() {
             fp32_utilizations[i].push_back(fieldValues[0].value.dbl);
             mem_utilizations[i].push_back(fieldValues[1].value.i64);
             sm_utilizations[i].push_back(fieldValues[2].value.dbl);
+#else
+            fp32_utilizations[i].push_back(0.0);
+            mem_utilizations[i].push_back(0.0);
+            sm_utilizations[i].push_back(0.0);
+#endif
 
             devices[i]->query();
             // print for debug
@@ -92,7 +111,7 @@ void GPUSystem::start() {
 }
 
 void GPUSystem::stop() {
-    std::this_thread::sleep_for( std::chrono::seconds( 2 ) ); // Retrive a few empty samples
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
     loop = false;
 }
 

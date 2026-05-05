@@ -15,6 +15,10 @@
 #include <sstream>
 #include <chrono>
 
+#ifndef HUNTKTM_DISABLE_ASYNC_MEMPOOL
+#define HUNTKTM_DISABLE_ASYNC_MEMPOOL 1
+#endif
+
 #define COMM_FILE "/schedulercomm"
 #define MAX_TASK_RUNNING 256
 #define MAX_STREAMS_PER_GPU 32

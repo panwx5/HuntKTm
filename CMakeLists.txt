@@ -1,11 +1,17 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(MultiGPU-Scheduler VERSION 0.1.0 LANGUAGES C CXX CUDA)
+project(MultiGPU-Scheduler VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(HPCC_PATH "/opt/hpcc" CACHE PATH "Metax HPCC installation root")
+set(CU_BRIDGE_PATH "/opt/hpcc-3.3.0/tools/cu-bridge" CACHE PATH "Metax cu-bridge compatibility toolkit root")
+set(CUDA_INCLUDE_DIRS "${CU_BRIDGE_PATH}/include" CACHE PATH "CUDA compatibility include directory")
+
+option(HUNTKTM_DISABLE_ASYNC_MEMPOOL "Disable async allocation and mempool paths for Metax bring-up" ON)
 
 find_package(LLVM 14.0.6 REQUIRED CONFIG)
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
@@ -19,6 +25,12 @@ add_definitions(${LLVM_DEFINITIONS_LIST})
 
 message(STATUS "Found CUDA include dirs ${CUDA_INCLUDE_DIRS}")
 include_directories(${CUDA_INCLUDE_DIRS})
+include_directories(${CU_BRIDGE_PATH}/include)
+include_directories(${HPCC_PATH}/include)
+
+if(HUNTKTM_DISABLE_ASYNC_MEMPOOL)
+    add_compile_definitions(HUNTKTM_DISABLE_ASYNC_MEMPOOL=1)
+endif()
 
 message(STATUS "C compiler: ${CMAKE_C_COMPILER}")
 message(STATUS "C++ compiler: ${CMAKE_CXX_COMPILER}")

@@ -8,7 +8,15 @@ include_directories(${CMAKE_SOURCE_DIR})
 # link C++ runtime and CUDA runtime
 message("libstatus directory: ${CMAKE_SOURCE_DIR}/libstatus")
 message("CUDA include directory: ${CUDA_INCLUDE_DIRS}")
-find_library(CUDART_LIBRARY cudart HINTS ${CUDA_INCLUDE_DIRS}/../lib64)
+find_library(
+    CUDART_LIBRARY
+    NAMES hcruntime htc-runtime64 cudart
+    HINTS
+        ${HPCC_PATH}/lib64
+        ${HPCC_PATH}/lib
+        ${CU_BRIDGE_PATH}/lib64
+        ${CU_BRIDGE_PATH}/lib
+)
 find_library(LIBSTATUS status HINTS ${CMAKE_SOURCE_DIR}/libstatus)
 
 target_link_directories(RuntimeScheduler PRIVATE ${CMAKE_SOURCE_DIR}/libstatus)
