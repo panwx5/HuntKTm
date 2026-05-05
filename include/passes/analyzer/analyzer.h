@@ -12,11 +12,10 @@
 #include <vector>
 #include <unordered_map>
 #include <stack>
+#include <set>
 #include <iostream>
 #include <fstream>
 #include <unordered_map>
-#include <cuda.h>
-#include <cuda_runtime.h>
 #include <llvm/Pass.h>
 #include <llvm/Passes/PassPlugin.h>
 #include <llvm/Passes/PassBuilder.h>

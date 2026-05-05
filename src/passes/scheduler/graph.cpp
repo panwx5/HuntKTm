@@ -4,6 +4,7 @@
 #include <fstream>
 #include <queue>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <llvm/Pass.h>
 #include <llvm/IR/Function.h>
@@ -20,6 +21,7 @@
 #include <llvm/IR/CFG.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
 #include "passes/scheduler/graph.h"
+#include "passes/common/runtime_symbols.h"
 #include "llvm/Support/Casting.h"
 
 using namespace llvm;
@@ -710,8 +712,8 @@ namespace graph{
         //errs()<<"Set Stream for memcpy\n";
 
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         //TO.DO.:need to replace it with memcpyAsync()
         CallInst * call_inst = this->getCallInst();
@@ -727,7 +729,7 @@ namespace graph{
 
         IRBuilder<> builder(call_inst);
         Value * tmp_stream_v = dyn_cast<Value>(stream);
-        Value * stream_v = builder.CreateLoad(cuStream_t_PtrT,tmp_stream_v,"");
+        Value * stream_v = builder.CreateLoad(hcStream_t_PtrT,tmp_stream_v,"");
         if(stream_v == nullptr)
         {
             errs()<<"Cannot load stream for memcpy\n";
@@ -736,7 +738,7 @@ namespace graph{
         args.push_back(stream_v);
 
         //Anounce the MemcpyAsync()
-        args_type.push_back(cuStream_t_PtrT);
+        args_type.push_back(hcStream_t_PtrT);
         FunctionType * i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),args_type,false);
         FunctionType * MemcpyAsync_i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),args_type,false);
         
@@ -880,15 +882,15 @@ namespace graph{
     void PrefetchNode::SetStream(GlobalVariable * stream, Module & M)
     {
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         Instruction * call_inst = this->getCallInst();
         //insert the load inst of stream
         IRBuilder<> builder(call_inst);
         Value * stream_v = dyn_cast<Value>(stream);
         //errs()<<"Stream: "<<*stream_v<<"\n";
-        Value * cur_stream = builder.CreateLoad(cuStream_t_PtrT,stream_v,"");
+        Value * cur_stream = builder.CreateLoad(hcStream_t_PtrT,stream_v,"");
         if(cur_stream == nullptr)
         {
             errs()<<"Cannot create stream load inst\n";
@@ -2216,7 +2218,7 @@ namespace graph{
             ret_v = nullptr;
             
             //Get the arg of eventRecord
-            ret_v = builder.CreateLoad(cuEvent_t_PtrT, event_value, "");
+            ret_v = builder.CreateLoad(hcEvent_t_PtrT, event_value, "");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load event value\n";
@@ -2224,7 +2226,7 @@ namespace graph{
             }
             args.push_back(ret_v);
             ret_v = nullptr;
-            ret_v = builder.CreateLoad(cuStream_t_PtrT, prev_stream_var, "");
+            ret_v = builder.CreateLoad(hcStream_t_PtrT, prev_stream_var, "");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load stream value\n";
@@ -2245,7 +2247,7 @@ namespace graph{
 
             //Insert cudaStreamWaitEvent() before first_inst_Succ          NOTE: The stream here should be the one of succ
             builder.SetInsertPoint(first_inst_Succ);
-            ret_v = builder.CreateLoad(cuStream_t_PtrT,succ_stream_var,"");
+            ret_v = builder.CreateLoad(hcStream_t_PtrT,succ_stream_var,"");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load stream value\n";
@@ -2253,7 +2255,7 @@ namespace graph{
             }
             args.push_back(ret_v);
             ret_v = nullptr;
-            ret_v = builder.CreateLoad(cuEvent_t_PtrT,event_value,"");
+            ret_v = builder.CreateLoad(hcEvent_t_PtrT,event_value,"");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load event value\n";

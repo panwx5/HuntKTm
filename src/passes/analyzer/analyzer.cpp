@@ -384,9 +384,9 @@ void TaskAnalyzerPass::createCudaMemPoolMalloc(Module &M) {
 void TaskAnalyzerPass::createCudaStreamSetMemPool(Module &M) {
     LLVMContext &context = M.getContext();
     Type *retTy = Type::getInt32Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     StructType *memPoolStructTy = StructType::getTypeByName(context, "struct.cuMemPool_st");

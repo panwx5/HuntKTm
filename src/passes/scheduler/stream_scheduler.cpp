@@ -2,6 +2,7 @@
 #include <vector>
 #include <iostream>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 #include <llvm/Pass.h>
 #include <llvm/IR/Function.h>
@@ -17,6 +18,7 @@
 #include <llvm/IR/Constant.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include "passes/scheduler/graph.h"
+#include "passes/common/runtime_symbols.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/CommandLine.h"
 
