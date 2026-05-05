@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <cuda_runtime.h>
 using namespace std;
 
 const int loop_num = 10;
