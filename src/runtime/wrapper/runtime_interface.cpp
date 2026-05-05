@@ -7,7 +7,6 @@
 #include <semaphore.h>
 #include <chrono>
 #include <thread>
-#include <cuda_runtime.h>
 
 Runtime::Runtime() {
     comm = nullptr;

@@ -3,6 +3,7 @@ add_library(Wrapper SHARED
     runtime_interface.cpp
 )
 target_compile_features(Wrapper PRIVATE cxx_range_for cxx_auto_type)
+target_compile_definitions(Wrapper PRIVATE HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB)
 find_library(
     CUDART_LIBRARY
     NAMES hcruntime htc-runtime64

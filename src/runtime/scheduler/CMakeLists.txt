@@ -2,6 +2,7 @@ add_executable(RuntimeScheduler
     scheduler.cpp
 )
 target_compile_features(RuntimeScheduler PRIVATE cxx_range_for cxx_auto_type)
+target_compile_definitions(RuntimeScheduler PRIVATE HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB)
 
 include_directories(${CMAKE_SOURCE_DIR})
 
