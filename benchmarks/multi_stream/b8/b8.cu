@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <cmath>
 #include <hcr/hc_runtime_api.h>
 using namespace std;
 
@@ -214,7 +215,7 @@ inline void gaussian_kernel(float *kernel, int diameter, float sigma) {
     float sum_tmp = 0;
     for (int i = 0; i < diameter; i++) {
         for (int j = 0; j < diameter; j++) {
-            kernel[i * diameter + j] = exp(-0.5 * 
+            kernel[i * diameter + j] = std::exp(-0.5 * 
                 ((i - mean) * (i - mean) + (j - mean) * (j - mean)) / (sigma * sigma));
             sum_tmp += kernel[i * diameter + j];
         }
