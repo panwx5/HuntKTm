@@ -28,6 +28,12 @@
 using namespace llvm;
 using namespace graph;
 
+static StructType *getOrCreateNamedStruct(LLVMContext &context, StringRef name) {
+    if (auto *structTy = StructType::getTypeByName(context, name))
+        return structTy;
+    return StructType::create(context, name);
+}
+
 #ifndef MAX_STREAM_NUM
 #define MAX_STREAM_NUM 8
 #endif
@@ -124,7 +130,7 @@ namespace{
         //1. define stream_type
         //2. announce global stream object
         //3. use hipcreateStream() to init stream
-        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
         auto hcStream_t_PtrPtrT = PointerType::get(hcStream_t_PtrT,0);
         ConstantPointerNull * NULLPTR = ConstantPointerNull::get(hcStream_t_PtrT);

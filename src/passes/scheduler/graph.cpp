@@ -28,6 +28,12 @@ using namespace llvm;
 
 extern bool useAsyncMemcpy;
 
+static StructType *getOrCreateNamedStruct(LLVMContext &context, StringRef name) {
+    if (auto *structTy = StructType::getTypeByName(context, name))
+        return structTy;
+    return StructType::create(context, name);
+}
+
 namespace graph{
 
     Node::Node()
@@ -388,7 +394,7 @@ namespace graph{
         Instruction * PushCallConfig_Inst = nullptr;
 
         //get stream ptr Type
-        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         //Locate the hipPushCallConfig inst, which is the first inst of its BB
@@ -724,7 +730,7 @@ namespace graph{
         //errs()<<"Set Stream for memcpy\n";
 
         //get stream ptr Type
-        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         //TO.DO.:need to replace it with memcpyAsync()
@@ -895,7 +901,7 @@ namespace graph{
     void PrefetchNode::SetStream(GlobalVariable * stream, Module & M)
     {
         //get stream ptr Type
-        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         Instruction * call_inst = this->getCallInst();
@@ -2117,18 +2123,10 @@ namespace graph{
         %72 = call i32 @cudaEventRecord(%struct.CUevent_st* %70, %struct.CUstream_st* %71)
         %48 = call i32 @cudaEventCreate(%struct.CUevent_st** %22)
         */
-        auto hcStream_t = StructType::getTypeByName(M.getContext(), "struct.hcStream_st");
-        if(hcStream_t == nullptr)
-        {
-            hcStream_t = StructType::create(M.getContext(),"struct.hcStream_st");
-        }
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
         
-        auto hcEvent_t = StructType::getTypeByName(M.getContext(), "struct.hcEvent_st");
-        if(hcEvent_t == nullptr)
-        {
-            hcEvent_t = StructType::create(M.getContext(),"struct.hcEvent_st");
-        }
+        auto hcEvent_t = getOrCreateNamedStruct(M.getContext(), "struct.hcEvent_st");
         auto hcEvent_t_PtrT = PointerType::get(hcEvent_t,0);
         auto hcEvent_t_PtrPtrT = PointerType::get(hcEvent_t_PtrT,0);
         
