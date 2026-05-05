@@ -38,6 +38,7 @@ struct DeviceStatus {
     int num_finished_tasks;
     int warp_size;
     std::vector<int> running_tasks;
+    std::vector<int> stream_owner;
 
     // resources
     uint32_t num_SM;
@@ -71,7 +72,7 @@ private:
     Task *running_tasks;
     std::vector<DeviceStatus> device_status;
 
-    cudaStream_t *stream_pool;  // CUDA streams from different devices (deprecated)
+    cudaStream_t *stream_pool;  // deprecated: stream handles are process-local
     // map original stream from one device to stream id
     std::unordered_map<cudaStream_t, int> stream_map[MAX_NUM_GPUS];
     std::unordered_map<int, int> device_map;            // map task_id to device_id
@@ -82,6 +83,8 @@ private:
     void init_scheduler_status();
     void init_device_status();
     int schedule_device(const TaskReq &req, int task_id);
+    int reserve_stream_slots(int device_id, int num_stream, int task_id);
+    void release_stream_slots(int device_id, const ScheduleResult &result);
     // int schedule_stream(cudaStream_t stream, int device_id);
 }; // class Scheduler
 

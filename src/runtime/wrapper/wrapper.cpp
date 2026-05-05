@@ -2,6 +2,7 @@
 #include "runtime/common/common.h"
 #include "runtime/wrapper/runtime_interface.h"
 #include <bits/stdint-uintn.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -37,24 +38,20 @@ hcError_t hcMallocAsyncWrapper(void **dev_ptr, size_t size, cudaStream_t origina
         return hcMallocWrapper(dev_ptr, size);
     }
     if (R->is_lazy()) {
-        assert(false && "hcMallocAsyncWrapper is not implemented for lazy runtime yet.");
+        return hcMallocWrapper(dev_ptr, size);
     }
 
-    cudaError_t err = hcMallocAsync(dev_ptr, size, original_stream);
+    cudaStream_t stream = R->get_stream(original_stream);
+    cudaError_t err = hcMallocAsync(dev_ptr, size, stream);
     const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcMallocAsyncWrapper: %p, %zu, %p, %s", *dev_ptr, size, original_stream, error_string);
+    WRAPPER_LOG("hcMallocAsyncWrapper: %p, %zu, %p -> %p, %s", *dev_ptr, size, original_stream, stream, error_string);
     return err;
 }
 
 hcError_t hcStreamCreateWrapper(cudaStream_t *stream_ptr) {
-    if (R->is_lazy()) {
-        assert(false && "hcStreamCreateWrapper is not implemented for lazy runtime yet.");
-    }
-
-    cudaError_t err = hcStreamCreate(stream_ptr);
-    const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcStreamCreateWrapper: %p, %p, %s", *stream_ptr, stream_ptr, error_string);
-    return err;
+    *stream_ptr = R->allocate_runtime_stream();
+    WRAPPER_LOG("hcStreamCreateWrapper: mapped stream slot %p", *stream_ptr);
+    return cudaSuccess;
 }
 
 hcError_t hcMemsetWrapper(void *dst, int value, size_t count) {
@@ -95,12 +92,14 @@ hcError_t hcMemcpyWrapper(void *dst, void *src, size_t count, cudaMemcpyKind kin
 
 hcError_t hcMemcpyAsyncWrapper(void *dst, void *src, size_t count, cudaMemcpyKind kind, cudaStream_t original_stream) {
     if (R->is_lazy()) {
-        assert(false && "hcMemcpyAsyncWrapper is not implemented for lazy runtime yet.");
+        R->register_hc_operation(new hcMemcpyOperands(dst, src, count, kind));
+        WRAPPER_LOG("[Lazy] hcMemcpyAsyncWrapper: %p, %p, %zu, %d, %p", dst, src, count, kind, original_stream);
+        return cudaSuccess;
     }
-
-    cudaError_t err = hcMemcpyAsync(dst, src, count, (hcMemcpyKind)kind, original_stream);
+    cudaStream_t stream = R->get_stream(original_stream);
+    cudaError_t err = hcMemcpyAsync(dst, src, count, (hcMemcpyKind)kind, stream);
     const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcMemcpyAsyncWrapper: %p, %p, %zu, %d, %p, %s", dst, src, count, kind, original_stream, error_string);
+    WRAPPER_LOG("hcMemcpyAsyncWrapper: %p, %p, %zu, %d, %p -> %p, %s", dst, src, count, kind, original_stream, stream, error_string);
     return err;
 }
 
@@ -123,12 +122,13 @@ hcError_t hcFreeAsyncWrapper(void *dev_ptr, cudaStream_t original_stream) {
         return hcFreeWrapper(dev_ptr);
     }
     if (R->is_lazy() || (R->was_lazy() && R->is_fake_addr(dev_ptr))) {
-        assert(false && "hcFreeAsyncWrapper is not implemented for lazy runtime yet.");
+        return hcFreeWrapper(dev_ptr);
     }
 
-    cudaError_t err = hcFreeAsync(dev_ptr, original_stream);
+    cudaStream_t stream = R->get_stream(original_stream);
+    cudaError_t err = hcFreeAsync(dev_ptr, stream);
     const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcFreeAsyncWrapper: %p, %s", dev_ptr, error_string);
+    WRAPPER_LOG("hcFreeAsyncWrapper: %p, %p -> %p, %s", dev_ptr, original_stream, stream, error_string);
     return err;
 }
 
@@ -206,12 +206,13 @@ hcError_t hcTaskSchedule(uint32_t num_threads, uint32_t num_reg, uint32_t num_sh
 hcError_t hcTaskScheduleLazy() {
     uint32_t num_threads = 0, num_reg = 0, num_shmem = 0;
     int64_t delta_mem = R->get_delta_allocated_memory();
+    uint32_t num_stream = std::max(1, R->get_req().num_stream);
     WRAPPER_LOG("delta_mem is %ld in hcTaskScheduleLazy", delta_mem);
     // ignore grid_dim and block_dim currently
     WRAPPER_LOG("hcTaskScheduleLazy running");
-    Task new_task(num_threads, num_reg, num_shmem, delta_mem, TASK_READY);
+    Task new_task(num_threads, num_reg, num_shmem, delta_mem, TASK_READY, num_stream);
     R->schedule_task(new_task);
-    R->set_req(num_threads, num_reg, num_shmem, delta_mem);
+    R->set_req(num_threads, num_reg, num_shmem, delta_mem, num_stream);
     R->update_unreleased_memory(delta_mem);
     WRAPPER_LOG("Task %d is scheduled to device %d", new_task.task_id, new_task.result.device_id);
 
@@ -223,8 +224,7 @@ hcError_t hcTaskScheduleLazy() {
 
 // Map original_stream to a new stream
 hcError_t hcLaunchKernelWrapper(void *func, dim3 grid_dim, dim3 block_dim, void **args, size_t shared_mem=0, cudaStream_t original_stream=0) {
-    // cudaStream_t stream = R->get_stream(original_stream);
-    cudaStream_t stream = original_stream;
+    cudaStream_t stream = R->get_stream(original_stream);
     WRAPPER_LOG("ready to launch kernel");
     cudaError_t err = hcLaunchKernel(func, grid_dim, block_dim, args, shared_mem, stream);
     const char *error_string = hcGetErrorString(err);
@@ -252,35 +252,26 @@ void hcLaunchKernelPrepare(uint64_t grid_dim_xy, int grid_dim_z, uint64_t block_
 }
 
 hcError_t hcEventCreateWrapper(cudaEvent_t *event_ptr) {
-    if (R->is_lazy()) {
-        assert(false && "hcStreamCreateWrapper is not implemented for lazy runtime yet.");
-    }
-
-    cudaError_t err = hcEventCreate(event_ptr);
-    const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcEventCreateWrapper: %p, %p, %s", *event_ptr, event_ptr, error_string);
-    return err;
+    *event_ptr = R->allocate_runtime_event();
+    WRAPPER_LOG("hcEventCreateWrapper: mapped event slot %p", *event_ptr);
+    return cudaSuccess;
 }
 
 hcError_t hcEventRecordWrapper(cudaEvent_t event, cudaStream_t stream) {
-    if (R->is_lazy()) {
-        assert(false && "hcStreamCreateWrapper is not implemented for lazy runtime yet.");
-    }
-
-    cudaError_t err = hcEventRecord(event, stream);
+    cudaEvent_t runtime_event = R->get_event(event);
+    cudaStream_t runtime_stream = R->get_stream(stream);
+    cudaError_t err = hcEventRecord(runtime_event, runtime_stream);
     const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcEventRecordWrapper: %p, %p, %s", event, stream, error_string);
+    WRAPPER_LOG("hcEventRecordWrapper: %p -> %p, %p -> %p, %s", event, runtime_event, stream, runtime_stream, error_string);
     return err;
 }
 
 hcError_t hcStreamWaitEventWrapper(cudaStream_t stream, cudaEvent_t event, unsigned int flags = 0) {
-    if (R->is_lazy()) {
-        assert(false && "hcStreamCreateWrapper is not implemented for lazy runtime yet.");
-    }
-
-    cudaError_t err = hcStreamWaitEvent(stream, event, flags);
+    cudaStream_t runtime_stream = R->get_stream(stream);
+    cudaEvent_t runtime_event = R->get_event(event);
+    cudaError_t err = hcStreamWaitEvent(runtime_stream, runtime_event, flags);
     const char *error_string = hcGetErrorString(err);
-    WRAPPER_LOG("hcStreamWaitEventWrapper: %p, %p, %d, %s", stream, event, flags, error_string);
+    WRAPPER_LOG("hcStreamWaitEventWrapper: %p -> %p, %p -> %p, %d, %s", stream, runtime_stream, event, runtime_event, flags, error_string);
     return err;
 }
 
@@ -308,11 +299,19 @@ void *fakeAddrLookup(void *addr) {
     return real_addr;
 }
 
+void hcSetTaskHint(uint32_t num_threads, uint32_t num_reg, uint32_t num_shmem, uint32_t num_stream, bool use_memory_pool) {
+    if (R == nullptr) {
+        return;
+    }
+    R->set_req(num_threads, num_reg, num_shmem, 0, std::max(1u, num_stream));
+    R->set_use_memory_pool(use_memory_pool && !kDisableAsyncMempool);
+    WRAPPER_LOG("hcSetTaskHint: (%u, %u, %u, %u, %d)", num_threads, num_reg, num_shmem, num_stream, use_memory_pool);
+}
+
 // Initialize runtime status
 void hcInitialize(bool is_lazy_runtime) {
     R = new Runtime();
     R->set_lazy(is_lazy_runtime);
-    assert(is_lazy_runtime == false && "Lazy runtime is not supported yet.");
     WRAPPER_LOG("hcInitialize: using %s runtime", is_lazy_runtime ? "lazy" : "eager");
 }
 

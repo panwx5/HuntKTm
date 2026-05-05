@@ -13,6 +13,10 @@ Runtime::Runtime() {
     comm_size = 0;
     opened_file = -1;
     device_id = -1;
+    use_memory_pool = false;
+    is_lazy_runtime = false;
+    was_lazy_runtime = false;
+    next_runtime_stream = 0;
     start_time = std::chrono::high_resolution_clock::now();
     initialize();
 }
@@ -98,13 +102,21 @@ void Runtime::finalize() {
     }
     addr_size_map.clear();
     fake_addr_size_map.clear();
+    stream_map.clear();
+    event_map.clear();
+    runtime_streams.clear();
 }
 
 void Runtime::print_comm() {
     fprintf(stderr, "comm_t: num_running_task=%d, max_task_id=%d\n", comm->num_running_task, comm->max_task_id);
     fprintf(stderr, "total tasks: [");
-    for (int i = comm->head_p; i != comm->tail_p; i = (i + 1) % MAX_TASK_RUNNING) {
-        fprintf(stderr, "%d ", running_tasks[i].task_id);
+    bool first = true;
+    for (int i = 0; i < MAX_TASK_RUNNING; i++) {
+        if (running_tasks[i].status == TASK_INIT) {
+            continue;
+        }
+        fprintf(stderr, "%s%d", first ? "" : " ", running_tasks[i].task_id);
+        first = false;
     }
     fprintf(stderr, "]\n");
 }
@@ -168,11 +180,12 @@ bool Runtime::is_fake_addr_in_map(void *addr) {
 }
 
 bool Runtime::is_fake_addr_in_region(void *addr) {
-    auto it = fake_addr_real_addr_map.upper_bound(addr);
-    if (it == fake_addr_real_addr_map.end()) {
+    auto it = fake_addr_size_map.upper_bound(addr);
+    if (it == fake_addr_size_map.begin()) {
         return false;
     }
-    return (it->first <= addr && (uint64_t)addr < (uint64_t)it->first + fake_addr_size_map[it->first]);
+    --it;
+    return ((uint64_t)it->first <= (uint64_t)addr && (uint64_t)addr < (uint64_t)it->first + it->second);
 }
 
 // @TODO: use `always_lazy` to accelerate address lookup
@@ -190,6 +203,7 @@ void *Runtime::get_real_addr(void *addr) {
         }
         else {
             auto it = fake_addr_size_map.upper_bound(addr);
+            --it;
             void *base = fake_addr_real_addr_map[it->first];
             uint64_t offset = (uint64_t)addr - (uint64_t)it->first;
             // RUNTIME_LOG("Replace fake addr %p with real addr in region %p", addr, (void *)((uint64_t)base + offset));
@@ -242,8 +256,8 @@ void Runtime::register_hc_operation(hcOperands *op) {
                 if (memcpy_op->kind == cudaMemcpyDeviceToHost || memcpy_op->kind == cudaMemcpyDeviceToDevice) {
                     // assert(is_fake_addr(memcpy_op->src));
                     // fake_addr_op_map[memcpy_op->src].push_back(op);
-                    if (is_fake_addr(memcpy_op->dst)) {
-                        fake_addr_op_map[memcpy_op->dst].push_back(op);
+                    if (is_fake_addr(memcpy_op->src)) {
+                        fake_addr_op_map[memcpy_op->src].push_back(op);
                     }
                 }
                 break;
@@ -312,16 +326,16 @@ void Runtime::execute_lazy_operations() {
             }
             case hcFreeOp: {
                 hcFreeOperands *free_op = (hcFreeOperands *)op;
-                void *real_addr = free_op->dev_ptr;
+                void *fake_addr = free_op->dev_ptr;
+                void *real_addr = get_real_addr(fake_addr);
                 assert(real_addr_fake_addr_map.find(real_addr) != real_addr_fake_addr_map.end() && "real address must be allocated");
                 if (real_addr_fake_addr_map.find(real_addr) != real_addr_fake_addr_map.end()) {
-                    void *fake_addr = real_addr_fake_addr_map[real_addr];
                     fake_addr_real_addr_map.erase(fake_addr);
                     assert(fake_addr_size_map.find(fake_addr) != fake_addr_size_map.end());
                     fake_addr_size_map.erase(fake_addr);
                     real_addr_fake_addr_map.erase(real_addr);
                 }
-                RUNTIME_LOG("Execute free operation on real addr %p (fake addr %p)", real_addr, free_op->dev_ptr);
+                RUNTIME_LOG("Execute free operation on real addr %p (fake addr %p)", real_addr, fake_addr);
                 CUDA_SAFE_CALL(hcFree(real_addr));
                 break;
             }
@@ -342,20 +356,46 @@ void Runtime::execute_lazy_operations() {
     RUNTIME_LOG("Finish executing lazy operations");
 }
 
-// Deprecated
-// cudaStream_t Runtime::get_stream(int stream_id) {
-//     assert(stream_id >= 0 && stream_id < MAX_STREAMS_PER_GPU * MAX_NUM_GPUS);
-//     return stream_pool[stream_id];
-// }
+cudaStream_t Runtime::allocate_runtime_stream() {
+    if (next_runtime_stream < runtime_streams.size()) {
+        return runtime_streams[next_runtime_stream++];
+    }
+    cudaStream_t stream = nullptr;
+    CUDA_SAFE_CALL(hcStreamCreate(&stream));
+    runtime_streams.push_back(stream);
+    next_runtime_stream = runtime_streams.size();
+    return stream;
+}
 
 cudaStream_t Runtime::get_stream(cudaStream_t original_stream) {
-    // if (stream_map.find(original_stream) == stream_map.end()) {
-    //     cudaStream_t new_stream;
-    //     CUDA_SAFE_CALL(cudaStreamCreate(&new_stream));
-    //     stream_map[original_stream] = new_stream;
-    // }
-    // return stream_map[original_stream];
-    return original_stream;
+    if (original_stream == nullptr) {
+        return runtime_streams.empty() ? nullptr : runtime_streams.front();
+    }
+    for (auto stream : runtime_streams) {
+        if (stream == original_stream) {
+            return original_stream;
+        }
+    }
+    if (stream_map.find(original_stream) == stream_map.end()) {
+        stream_map[original_stream] = allocate_runtime_stream();
+    }
+    return stream_map[original_stream];
+}
+
+cudaEvent_t Runtime::allocate_runtime_event() {
+    cudaEvent_t event = nullptr;
+    CUDA_SAFE_CALL(hcEventCreate(&event));
+    return event;
+}
+
+cudaEvent_t Runtime::get_event(cudaEvent_t original_event) {
+    if (original_event == nullptr) {
+        return nullptr;
+    }
+    if (event_map.find(original_event) == event_map.end()) {
+        event_map[original_event] = allocate_runtime_event();
+    }
+    return event_map[original_event];
 }
 
 std::string getCurrentTimeWithMilliseconds() {
@@ -405,6 +445,14 @@ void Runtime::schedule_task(Task &new_task) {
 
         auto set_device_begin_time = std::chrono::high_resolution_clock::now();
         CUDA_SAFE_CALL(hcSetDevice(device_id));
+        runtime_streams.clear();
+        stream_map.clear();
+        event_map.clear();
+        next_runtime_stream = 0;
+        for (int i = 0; i < k.result.num_stream; ++i) {
+            runtime_streams.push_back(allocate_runtime_stream());
+        }
+        next_runtime_stream = 0;
         RUNTIME_LOG("scheduled task %d to device %d", k.task_id, device_id);
         auto end_time = std::chrono::high_resolution_clock::now();
         auto end_duration = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);

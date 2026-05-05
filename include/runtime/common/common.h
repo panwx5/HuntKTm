@@ -34,12 +34,19 @@ do {                                                                            
     }                                                                           \
 } while (0)
 
-using cudaStream_t = hcStream_t;
-using cudaEvent_t = hcEvent_t;
-using cudaMemcpyKind = hcMemcpyKind;
-using cudaDeviceProp = hcDeviceProp_t;
-using cudaMemPool_t = hcMemPool_t;
-using cudaMemPoolProps = hcMemPoolProps;
+using hcStreamHandle = hcStream_t;
+using hcEventHandle = hcEvent_t;
+using hcMemcpyDirection = hcMemcpyKind;
+using hcDeviceProps = hcDeviceProp_t;
+using hcMemPoolHandle = hcMemPool_t;
+using hcMemPoolConfig = hcMemPoolProps;
+
+using cudaStream_t = hcStreamHandle;
+using cudaEvent_t = hcEventHandle;
+using cudaMemcpyKind = hcMemcpyDirection;
+using cudaDeviceProp = hcDeviceProps;
+using cudaMemPool_t = hcMemPoolHandle;
+using cudaMemPoolProps = hcMemPoolConfig;
 
 // Task resource requirement
 struct TaskReq {
@@ -61,11 +68,12 @@ struct TaskReq {
 // Task scheduling result returned from scheduler
 struct ScheduleResult {
     int device_id;
-    int stream_id;
+    int stream_begin;
+    int num_stream;
 
-    ScheduleResult() {}
-    ScheduleResult(int device_id, int stream_id):
-        device_id(device_id), stream_id(stream_id) {}
+    ScheduleResult(): device_id(-1), stream_begin(-1), num_stream(0) {}
+    ScheduleResult(int device_id, int stream_begin, int num_stream):
+        device_id(device_id), stream_begin(stream_begin), num_stream(num_stream) {}
 };
 
 enum TaskStatus {
@@ -81,16 +89,20 @@ struct Task {
     int task_id;
     int start_time;
     int end_time;
+    pid_t pid;
     pthread_mutex_t cond_lock;          // lock for condition variable
     pthread_cond_t cond;                // conditional variable to synchronize task scheduling
     sem_t sem;                          // semaphore to synchronize task execution
     TaskStatus status;
     TaskReq req;
+    int64_t reserved_memory;
+    int64_t actual_memory;
     cudaStream_t original_stream;
     ScheduleResult result;
 
     Task(TaskStatus status, pthread_mutexattr_t *mutex_attr=nullptr, 
-            pthread_condattr_t *cond_attr=nullptr): status(status) {
+            pthread_condattr_t *cond_attr=nullptr): pid(0), status(status), reserved_memory(0),
+            actual_memory(0) {
         pthread_mutex_init(&cond_lock, mutex_attr);
         pthread_cond_init(&cond, cond_attr);
         sem_init(&sem, 1, 0);
@@ -98,7 +110,8 @@ struct Task {
     Task(uint32_t num_thread, uint32_t num_reg, uint32_t num_shmem, int64_t memory, TaskStatus status, 
             int num_stream=1, cudaStream_t stream=nullptr, pthread_mutexattr_t *mutex_attr=nullptr, 
             pthread_condattr_t *cond_attr=nullptr): 
-        req(num_thread, num_reg, num_shmem, memory, num_stream), status(status), original_stream(stream) {
+        pid(0), req(num_thread, num_reg, num_shmem, memory, num_stream), status(status),
+        reserved_memory(memory), actual_memory(0), original_stream(stream) {
         pthread_mutex_init(&cond_lock, mutex_attr);
         pthread_cond_init(&cond, cond_attr);
         sem_init(&sem, 1, 0);
@@ -111,8 +124,11 @@ struct Task {
         sem_init(&sem, 1, 0);
         pthread_mutex_init(&cond_lock, NULL);
         pthread_cond_init(&cond, NULL);
+        pid = other.pid;
         status = other.status;
         req = other.req;
+        reserved_memory = other.reserved_memory;
+        actual_memory = other.actual_memory;
         original_stream = other.original_stream;
         result = other.result;
     }

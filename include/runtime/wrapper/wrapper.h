@@ -32,4 +32,9 @@ static constexpr auto cudaMemPoolAttrReleaseThreshold = hcMemPoolAttrReleaseThre
 #define WRAPPER_LOG(format, ...) do {} while (0)
 #endif
 
+extern "C" {
+void hcSetTaskHint(uint32_t num_threads, uint32_t num_reg, uint32_t num_shmem,
+                   uint32_t num_stream, bool use_memory_pool);
+}
+
 #endif // WRAPPER_H
