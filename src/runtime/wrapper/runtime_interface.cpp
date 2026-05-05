@@ -283,7 +283,7 @@ void Runtime::execute_lazy_operations() {
         void *real_addr = nullptr;
         uint64_t size = malloc_op->size;
         assert(fake_addr_real_addr_map.find(fake_addr) == fake_addr_real_addr_map.end());
-        CUDA_SAFE_CALL(cudaMalloc(&real_addr, size));
+        CUDA_SAFE_CALL(hcMalloc(&real_addr, size));
 
         fake_addr_real_addr_map[fake_addr] = real_addr;
         real_addr_fake_addr_map[real_addr] = fake_addr;
@@ -301,14 +301,14 @@ void Runtime::execute_lazy_operations() {
                 void *dst = get_real_addr(memcpy_op->dst);
                 void *src = get_real_addr(memcpy_op->src);
                 RUNTIME_LOG("Execute memcpy operation from %p to %p", src, dst);
-                CUDA_SAFE_CALL(cudaMemcpy(dst, src, memcpy_op->size, memcpy_op->kind));
+                CUDA_SAFE_CALL(hcMemcpy(dst, src, memcpy_op->size, (hcMemcpyKind)memcpy_op->kind));
                 break;
             }
             case cudaMemsetOp: {
                 cudaMemsetOperands *memset_op = (cudaMemsetOperands *)op;
                 void *dst = get_real_addr(memset_op->dst);
                 RUNTIME_LOG("Execute memset operation on real addr %p", dst);
-                CUDA_SAFE_CALL(cudaMemset(dst, memset_op->value, memset_op->size));
+                CUDA_SAFE_CALL(hcMemset(dst, memset_op->value, memset_op->size));
                 break;
             }
             case cudaFreeOp: {
@@ -323,7 +323,7 @@ void Runtime::execute_lazy_operations() {
                     real_addr_fake_addr_map.erase(real_addr);
                 }
                 RUNTIME_LOG("Execute free operation on real addr %p (fake addr %p)", real_addr, free_op->dev_ptr);
-                CUDA_SAFE_CALL(cudaFree(real_addr));
+                CUDA_SAFE_CALL(hcFree(real_addr));
                 break;
             }
             default: {
@@ -405,7 +405,7 @@ void Runtime::schedule_task(Task &new_task) {
         new_task.result = k.result;
 
         auto set_device_begin_time = std::chrono::high_resolution_clock::now();
-        CUDA_SAFE_CALL(cudaSetDevice(device_id));
+        CUDA_SAFE_CALL(hcSetDevice(device_id));
         RUNTIME_LOG("scheduled task %d to device %d", k.task_id, device_id);
         auto end_time = std::chrono::high_resolution_clock::now();
         auto end_duration = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);

@@ -5,7 +5,20 @@
 #include <cstdio>
 #include <ctime>
 #include <cuda.h>
-#include <cuda_runtime.h>
+#include <hcr/hc_runtime_api.h>
+
+using cudaError_t = hcError_t;
+using cudaStream_t = hcStream_t;
+using cudaEvent_t = hcEvent_t;
+using cudaMemPool_t = hcMemPool_t;
+using cudaMemPoolProps = hcMemPoolProps;
+using cudaMemcpyKind = hcMemcpyKind;
+using cudaDeviceProp = hcDeviceProp_t;
+
+static constexpr auto cudaSuccess = hcSuccess;
+static constexpr auto cudaMemcpyHostToDevice = hcMemcpyHostToDevice;
+static constexpr auto cudaMemcpyDeviceToHost = hcMemcpyDeviceToHost;
+static constexpr auto cudaMemcpyDeviceToDevice = hcMemcpyDeviceToDevice;
 
 #ifdef WRAPPER_DEBUG
 #define WRAPPER_LOG(format, ...)                                                \

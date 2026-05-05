@@ -9,7 +9,7 @@
 #include <sys/types.h>
 #include <semaphore.h>
 #include <cuda.h>
-#include <cuda_runtime.h>
+#include <hcr/hc_runtime_api.h>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
@@ -28,12 +28,17 @@
 
 #define CUDA_SAFE_CALL(x)                                                       \
 do {                                                                            \
-    cudaError_t err = x;                                                        \
-    if (err != cudaSuccess) {                                                   \
-        fprintf(stderr, "CUDA error %s: %s", #x, cudaGetErrorString(err));      \
+    hcError_t err = x;                                                          \
+    if (err != hcSuccess) {                                                     \
+        fprintf(stderr, "HC error %s: %s", #x, hcGetErrorString(err));          \
         exit(1);                                                                \
     }                                                                           \
 } while (0)
+
+using cudaStream_t = hcStream_t;
+using cudaEvent_t = hcEvent_t;
+using cudaMemcpyKind = hcMemcpyKind;
+using cudaDeviceProp = hcDeviceProp_t;
 
 // Task resource requirement
 struct TaskReq {

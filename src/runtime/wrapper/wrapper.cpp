@@ -25,8 +25,8 @@ cudaError_t cudaMallocWrapper(void **dev_ptr, size_t size) {
         return cudaSuccess;
     }
 
-    cudaError_t err = cudaMalloc(dev_ptr, size);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcMalloc(dev_ptr, size);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaMallocWrapper: %p, %zu, %s", *dev_ptr, size, error_string);
     return err;
 }
@@ -40,8 +40,8 @@ cudaError_t cudaMallocAsyncWrapper(void **dev_ptr, size_t size, cudaStream_t ori
         assert(false && "cudaMallocAsyncWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaMallocAsync(dev_ptr, size, original_stream);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcMallocAsync(dev_ptr, size, original_stream);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaMallocAsyncWrapper: %p, %zu, %p, %s", *dev_ptr, size, original_stream, error_string);
     return err;
 }
@@ -51,8 +51,8 @@ cudaError_t cudaStreamCreateWrapper(cudaStream_t *stream_ptr) {
         assert(false && "cudaStreamCreateWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaStreamCreate(stream_ptr);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcStreamCreate(stream_ptr);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaStreamCreateWrapper: %p, %p, %s", *stream_ptr, stream_ptr, error_string);
     return err;
 }
@@ -64,8 +64,8 @@ cudaError_t cudaMemsetWrapper(void *dst, int value, size_t count) {
         return cudaSuccess;
     }
 
-    cudaError_t err = cudaMemset(dst, value, count);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcMemset(dst, value, count);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaMemsetWrapper: %p, %d, %zu, %s", dst, value, count, error_string);
     return err;
 }
@@ -77,8 +77,8 @@ cudaError_t cudaMemcpyWrapper(void *dst, void *src, size_t count, enum cudaMemcp
         if ((kind == cudaMemcpyHostToDevice && !R->is_fake_addr(dst)) || 
             (kind == cudaMemcpyDeviceToHost && !R->is_fake_addr(src)) ||
             (kind == cudaMemcpyDeviceToDevice && (!R->is_fake_addr(dst) && !R->is_fake_addr(src)))) {
-            cudaError_t err = cudaMemcpy(dst, src, count, kind);
-            const char *error_string = cudaGetErrorString(err);
+            cudaError_t err = hcMemcpy(dst, src, count, (hcMemcpyKind)kind);
+            const char *error_string = hcGetErrorString(err);
             WRAPPER_LOG("cudaMemcpyWrapper: %p, %p, %zu, %d, %s", dst, src, count, kind, error_string);
             return err;
         }
@@ -87,8 +87,8 @@ cudaError_t cudaMemcpyWrapper(void *dst, void *src, size_t count, enum cudaMemcp
         return cudaSuccess;
     }
 
-    cudaError_t err = cudaMemcpy(dst, src, count, kind);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcMemcpy(dst, src, count, (hcMemcpyKind)kind);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaMemcpyWrapper: %p, %p, %zu, %d, %s", dst, src, count, kind, error_string);
     return err;
 }
@@ -98,8 +98,8 @@ cudaError_t cudaMemcpyAsyncWrapper(void *dst, void *src, size_t count, enum cuda
         assert(false && "cudaMemcpyAsyncWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaMemcpyAsync(dst, src, count, kind, original_stream);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcMemcpyAsync(dst, src, count, (hcMemcpyKind)kind, original_stream);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaMemcpyAsyncWrapper: %p, %p, %zu, %d, %p, %s", dst, src, count, kind, original_stream, error_string);
     return err;
 }
@@ -111,8 +111,8 @@ cudaError_t cudaFreeWrapper(void *dev_ptr) {
         return cudaSuccess;
     }
 
-    cudaError_t err = cudaFree(dev_ptr);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcFree(dev_ptr);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaFreeWrapper: %p, %s", dev_ptr, error_string);
     return err;
 }
@@ -126,8 +126,8 @@ cudaError_t cudaFreeAsyncWrapper(void *dev_ptr, cudaStream_t original_stream) {
         assert(false && "cudaFreeAsyncWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaFreeAsync(dev_ptr, original_stream);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcFreeAsync(dev_ptr, original_stream);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaFreeAsyncWrapper: %p, %s", dev_ptr, error_string);
     return err;
 }
@@ -179,8 +179,8 @@ cudaError_t cudaTaskSchedule(uint32_t num_threads, uint32_t num_reg, uint32_t nu
         poolProps.location.type = cudaMemLocationTypeDevice;
 
         // CUDA_SAFE_CALL(cudaMemPoolCreate(&memPool, &poolProps));
-        CUDA_SAFE_CALL(cudaDeviceGetDefaultMemPool(&memPool, R->device_id));
-        CUDA_SAFE_CALL(cudaMemPoolSetAttribute(memPool, cudaMemPoolAttrReleaseThreshold, &poolSize));
+        CUDA_SAFE_CALL(hcDeviceGetDefaultMemPool(&memPool, R->device_id));
+        CUDA_SAFE_CALL(hcMemPoolSetAttribute(memPool, hcMemPoolAttrReleaseThreshold, &poolSize));
 
         // Warmup memory pool
         // cudaStream_t stream;
@@ -226,8 +226,8 @@ cudaError_t cudaLaunchKernelWrapper(void *func, dim3 grid_dim, dim3 block_dim, v
     // cudaStream_t stream = R->get_stream(original_stream);
     cudaStream_t stream = original_stream;
     WRAPPER_LOG("ready to launch kernel");
-    cudaError_t err = cudaLaunchKernel(func, grid_dim, block_dim, args, shared_mem, stream);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcLaunchKernel(func, grid_dim, block_dim, args, shared_mem, stream);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaLaunchKernelWrapper: %p, (%d, %d, %d), (%d, %d, %d), %p, %zu, %p, %s", \
         func, grid_dim.x, grid_dim.y, grid_dim.z, \
         block_dim.x, block_dim.y, block_dim.z, args, shared_mem, stream, error_string);
@@ -256,8 +256,8 @@ cudaError_t cudaEventCreateWrapper(cudaEvent_t *event_ptr) {
         assert(false && "cudaStreamCreateWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaEventCreate(event_ptr);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcEventCreate(event_ptr);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaEventCreateWrapper: %p, %p, %s", *event_ptr, event_ptr, error_string);
     return err;
 }
@@ -267,8 +267,8 @@ cudaError_t cudaEventRecordWrapper(cudaEvent_t event, cudaStream_t stream) {
         assert(false && "cudaStreamCreateWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaEventRecord(event, stream);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcEventRecord(event, stream);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaEventRecordWrapper: %p, %p, %s", event, stream, error_string);
     return err;
 }
@@ -278,8 +278,8 @@ cudaError_t cudaStreamWaitEventWrapper(cudaStream_t stream, cudaEvent_t event, u
         assert(false && "cudaStreamCreateWrapper is not implemented for lazy runtime yet.");
     }
 
-    cudaError_t err = cudaStreamWaitEvent(stream, event, flags);
-    const char *error_string = cudaGetErrorString(err);
+    cudaError_t err = hcStreamWaitEvent(stream, event, flags);
+    const char *error_string = hcGetErrorString(err);
     WRAPPER_LOG("cudaStreamWaitEventWrapper: %p, %p, %d, %s", stream, event, flags, error_string);
     return err;
 }

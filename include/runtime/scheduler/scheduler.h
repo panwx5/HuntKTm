@@ -11,7 +11,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <cuda.h>
-#include <cuda_runtime.h>
+#include <hcr/hc_runtime_api.h>
 #include "runtime/common/common.h"
 
 #ifdef RUNTIME_SHCEDULER_DEBUG
