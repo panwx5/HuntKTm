@@ -20,27 +20,25 @@ inline bool containsRuntimeName(const std::string &name, const char *cuda_name, 
 }
 
 inline bool isKernelLaunchConfigSymbol(const std::string &name) {
-    return name.find("__cudaPushCallConfiguration") != std::string::npos ||
-           name.find("__wcudaPushCallConfiguration") != std::string::npos ||
-           name.find("__hcPushCallConfiguration") != std::string::npos;
+    return name.find("__hcPushCallConfiguration") != std::string::npos;
 }
 
-inline bool isCudaMallocLike(const std::string &name) { return isExactRuntimeName(name, "cudaMalloc", "wcudaMalloc", "hcMalloc"); }
-inline bool isCudaMallocAsyncLike(const std::string &name) { return isExactRuntimeName(name, "cudaMallocAsync", "wcudaMallocAsync", "hcMallocAsync"); }
-inline bool isCudaMemcpyLike(const std::string &name) { return isExactRuntimeName(name, "cudaMemcpy", "wcudaMemcpy", "hcMemcpy"); }
-inline bool isCudaMemcpyAsyncLike(const std::string &name) { return isExactRuntimeName(name, "cudaMemcpyAsync", "wcudaMemcpyAsync", "hcMemcpyAsync"); }
-inline bool isCudaMemsetLike(const std::string &name) { return isExactRuntimeName(name, "cudaMemset", "wcudaMemset", "hcMemset"); }
-inline bool isCudaFreeLike(const std::string &name) { return isExactRuntimeName(name, "cudaFree", "wcudaFree", "hcFree"); }
-inline bool isCudaFreeAsyncLike(const std::string &name) { return isExactRuntimeName(name, "cudaFreeAsync", "wcudaFreeAsync", "hcFreeAsync"); }
-inline bool isCudaStreamCreateLike(const std::string &name) { return isExactRuntimeName(name, "cudaStreamCreate", "wcudaStreamCreate", "hcStreamCreate"); }
-inline bool isCudaEventCreateLike(const std::string &name) { return isExactRuntimeName(name, "cudaEventCreate", "wcudaEventCreate", "hcEventCreate"); }
-inline bool isCudaEventRecordLike(const std::string &name) { return isExactRuntimeName(name, "cudaEventRecord", "wcudaEventRecord", "hcEventRecord"); }
-inline bool isCudaStreamWaitEventLike(const std::string &name) { return isExactRuntimeName(name, "cudaStreamWaitEvent", "wcudaStreamWaitEvent", "hcStreamWaitEvent"); }
-inline bool isCudaDeviceSynchronizeLike(const std::string &name) { return isExactRuntimeName(name, "cudaDeviceSynchronize", "wcudaDeviceSynchronize", "hcDeviceSynchronize"); }
-inline bool isCudaSetDeviceLike(const std::string &name) { return isExactRuntimeName(name, "cudaSetDevice", "wcudaSetDevice", "hcSetDevice"); }
-inline bool isCudaLaunchKernelLike(const std::string &name) { return isExactRuntimeName(name, "cudaLaunchKernel", "wcudaLaunchKernel", "hcLaunchKernel"); }
-inline bool isCudaMemPrefetchAsyncLike(const std::string &name) { return isExactRuntimeName(name, "cudaMemPrefetchAsync", "wcudaMemPrefetchAsync", "hcMemPrefetchAsync"); }
-inline bool isAnyCudaLike(const std::string &name) { return containsRuntimeName(name, "cuda", "wcuda", "hc"); }
+inline bool isCudaMallocLike(const std::string &name) { return name == "hcMalloc"; }
+inline bool isCudaMallocAsyncLike(const std::string &name) { return name == "hcMallocAsync"; }
+inline bool isCudaMemcpyLike(const std::string &name) { return name == "hcMemcpy"; }
+inline bool isCudaMemcpyAsyncLike(const std::string &name) { return name == "hcMemcpyAsync"; }
+inline bool isCudaMemsetLike(const std::string &name) { return name == "hcMemset"; }
+inline bool isCudaFreeLike(const std::string &name) { return name == "hcFree"; }
+inline bool isCudaFreeAsyncLike(const std::string &name) { return name == "hcFreeAsync"; }
+inline bool isCudaStreamCreateLike(const std::string &name) { return name == "hcStreamCreate"; }
+inline bool isCudaEventCreateLike(const std::string &name) { return name == "hcEventCreate"; }
+inline bool isCudaEventRecordLike(const std::string &name) { return name == "hcEventRecord"; }
+inline bool isCudaStreamWaitEventLike(const std::string &name) { return name == "hcStreamWaitEvent"; }
+inline bool isCudaDeviceSynchronizeLike(const std::string &name) { return name == "hcDeviceSynchronize"; }
+inline bool isCudaSetDeviceLike(const std::string &name) { return name == "hcSetDevice"; }
+inline bool isCudaLaunchKernelLike(const std::string &name) { return name == "hcLaunchKernel"; }
+inline bool isCudaMemPrefetchAsyncLike(const std::string &name) { return name == "hcMemPrefetchAsync"; }
+inline bool isAnyCudaLike(const std::string &name) { return name.rfind("hc", 0) == 0; }
 
 }  // namespace huntktm
 
