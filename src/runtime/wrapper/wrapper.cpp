@@ -70,7 +70,7 @@ cudaError_t cudaMemsetWrapper(void *dst, int value, size_t count) {
     return err;
 }
 
-cudaError_t cudaMemcpyWrapper(void *dst, void *src, size_t count, enum cudaMemcpyKind kind) {
+cudaError_t cudaMemcpyWrapper(void *dst, void *src, size_t count, cudaMemcpyKind kind) {
     if (R->is_lazy()) {
         // if GPU memory has already been allocated, eagerly execute
         // @BUG: if 'dst' is registered to lazily execute before, the execution order can not be guaranteed
@@ -93,7 +93,7 @@ cudaError_t cudaMemcpyWrapper(void *dst, void *src, size_t count, enum cudaMemcp
     return err;
 }
 
-cudaError_t cudaMemcpyAsyncWrapper(void *dst, void *src, size_t count, enum cudaMemcpyKind kind, cudaStream_t original_stream) {
+cudaError_t cudaMemcpyAsyncWrapper(void *dst, void *src, size_t count, cudaMemcpyKind kind, cudaStream_t original_stream) {
     if (R->is_lazy()) {
         assert(false && "cudaMemcpyAsyncWrapper is not implemented for lazy runtime yet.");
     }
@@ -173,7 +173,7 @@ cudaError_t cudaTaskSchedule(uint32_t num_threads, uint32_t num_reg, uint32_t nu
     if (use_memory_pool) {
         cudaMemPool_t memPool;
         cudaMemPoolProps poolProps = {};
-        cuuint64_t poolSize = total_mem;
+        uint64_t poolSize = total_mem;
         poolProps.allocType = cudaMemAllocationTypePinned;
         poolProps.location.id = R->device_id;
         poolProps.location.type = cudaMemLocationTypeDevice;
@@ -326,8 +326,8 @@ void cudaFinalize() {
         }
         assert(R->cummulate_memory_usage() == 0 && "Some memory has not been released when finalizing.");
     }
-    cudaError_t error_string = cudaGetLastError();
-    WRAPPER_LOG("cudaFinalize last error: %s", cudaGetErrorString(error_string));
+    cudaError_t error_string = hcGetLastError();
+    WRAPPER_LOG("cudaFinalize last error: %s", hcGetErrorString(error_string));
     Task finish_task(TASK_FINISHED);
     finish_task.req = R->get_req();
     finish_task.req.memory_alloc = R->get_unreleased_memory();

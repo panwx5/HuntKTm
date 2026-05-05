@@ -176,10 +176,10 @@ struct cudaMemcpyOperands: public cudaOperands {
     void *dst;
     void *src;
     size_t size;
-    enum cudaMemcpyKind kind;
+    cudaMemcpyKind kind;
 
     cudaMemcpyOperands(): cudaOperands(cudaMemcpyOp) {}
-    cudaMemcpyOperands(void *dst, void *src, size_t size, enum cudaMemcpyKind kind): 
+    cudaMemcpyOperands(void *dst, void *src, size_t size, cudaMemcpyKind kind): 
         cudaOperands(cudaMemcpyOp), dst(dst), src(src), size(size), kind(kind) {}
     ~cudaMemcpyOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
