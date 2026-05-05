@@ -31,6 +31,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/PostDominators.h>
+#include "passes/common/runtime_symbols.h"
 
 using namespace llvm;
 

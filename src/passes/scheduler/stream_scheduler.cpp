@@ -145,7 +145,7 @@ namespace{
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaStreamCreate")
+            if(huntktm::isCudaStreamCreateLike(cur_func->getName().str()))
             {
                 CreateStreamFunc = cur_func;
             }
@@ -178,7 +178,7 @@ namespace{
                         {
                             CallInst * call_inst = dyn_cast<CallInst>(inst);
                             Function * called_func = call_inst->getCalledFunction();
-                            if(called_func != nullptr && called_func->getName().str() == "cudaSetDevice")
+                            if(called_func != nullptr && huntktm::isCudaSetDeviceLike(called_func->getName().str()))
                             {
                                 flag = true;
                                 insert_point_inst = call_inst->getNextNode();
@@ -189,7 +189,7 @@ namespace{
                         {
                             InvokeInst * invoke_inst = dyn_cast<InvokeInst>(inst);
                             Function * invoked_func = invoke_inst->getCalledFunction();
-                            if(invoked_func != nullptr && invoked_func->getName().str() == "cudaSetDevice")
+                            if(invoked_func != nullptr && huntktm::isCudaSetDeviceLike(invoked_func->getName().str()))
                             {
                                 flag = true;
                                 BasicBlock * normal_succ_bb = invoke_inst->getNormalDest();
@@ -227,7 +227,7 @@ namespace{
         for(auto func = M.getFunctionList().begin(), func_end = M.getFunctionList().end(); func != func_end; func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaDeviceSynchronize")
+            if(huntktm::isCudaDeviceSynchronizeLike(cur_func->getName().str()))
             {
                 DeviceSync_Func = cur_func;
             }
@@ -385,7 +385,7 @@ namespace{
                             Node * prev_node = SG->get_last_Node();
                             SG->Insert(node,prev_node);
                         }
-                        else if(called_func_name == "cudaMemcpy")
+                        else if(huntktm::isCudaMemcpyLike(called_func_name))
                         {
                             //This is memcpy
                             Function * memcpy_func = dyn_cast<Function>(call_inst->getCalledFunction());
@@ -399,7 +399,7 @@ namespace{
                             Node * prev_node = SG->get_last_Node();
                             SG->Insert(node,prev_node);
                         }
-                        else if(called_func_name == "cudaMemPrefetchAsync")
+                        else if(huntktm::isCudaMemPrefetchAsyncLike(called_func_name))
                         {
                             Function * prefetch_func = dyn_cast<Function>(call_inst->getCalledFunction());
                             PrefetchNode * node = new PrefetchNode(call_inst, prefetch_func, false, false);
@@ -608,7 +608,7 @@ namespace{
                         if (CI->getCalledFunction() == nullptr) {
                             continue;
                         }
-                        if (CI->getCalledFunction()->getName().contains("__cudaPushCallConfiguration")) {
+                        if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
                             Instruction *nextInst = CI->getNextNonDebugInstruction();
                             int idx = 0;
                             // Skip llvm intrinsic calls and find the next kernel invoke

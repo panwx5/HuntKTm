@@ -349,7 +349,7 @@ namespace graph{
                             one_bb_split_flag = true;
                         }
                     }
-                    else if (Dim3_Inst->getCalledFunction()->getName().str().find("__cudaPushCallConfiguration") != std::string::npos) {
+                    else if (huntktm::isKernelLaunchConfigSymbol(Dim3_Inst->getCalledFunction()->getName().str())) {
                         addBB(direct_pred_bb);
                         one_bb_split_flag = true;
                         continue;
@@ -390,7 +390,7 @@ namespace graph{
                     if(called_func == nullptr) continue;
                     else
                     {
-                        if(called_func->getName().str() == "__cudaPushCallConfiguration")
+                        if(huntktm::isKernelLaunchConfigSymbol(called_func->getName().str()))
                         {
                             //errs()<<"Find it\n";
                             PushCallConfig_Inst = call_inst;
@@ -744,7 +744,7 @@ namespace graph{
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaMemcpyAsync")
+            if(huntktm::isCudaMemcpyAsyncLike(cur_func->getName().str()))
             {
                 MemcpyAsyncFunc = cur_func;
             }
@@ -2149,15 +2149,15 @@ namespace graph{
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaEventCreate")
+            if(huntktm::isCudaEventCreateLike(cur_func->getName().str()))
             {
                 EventCreateFunc = cur_func;
             }
-            else if(cur_func->getName().str() == "cudaEventRecord")
+            else if(huntktm::isCudaEventRecordLike(cur_func->getName().str()))
             {
                 EventRecordFunc = cur_func;
             }
-            else if(cur_func->getName().str() == "cudaStreamWaitEvent")
+            else if(huntktm::isCudaStreamWaitEventLike(cur_func->getName().str()))
             {
                 StreamWaitEventFunc = cur_func;
             }

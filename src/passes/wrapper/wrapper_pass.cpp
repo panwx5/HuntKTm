@@ -242,51 +242,51 @@ bool WrapperPass::runOnModule(Module &M) {
                     if (calledFunction == nullptr) continue;
                     StringRef funcName = calledFunction->getName();
 
-                    if (funcName == "cudaMalloc") {
+                    if (huntktm::isCudaMallocLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaMallocWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaMallocAsync") {
+                    else if (huntktm::isCudaMallocAsyncLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaMallocAsyncWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaStreamCreate") {
+                    else if (huntktm::isCudaStreamCreateLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaStreamCreateWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaMemcpy") {
+                    else if (huntktm::isCudaMemcpyLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaMemcpyWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaMemcpyAsync") {
+                    else if (huntktm::isCudaMemcpyAsyncLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaMemcpyAsyncWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaMemset") {
+                    else if (huntktm::isCudaMemsetLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaMemsetWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaFree") {
+                    else if (huntktm::isCudaFreeLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaFreeWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaFreeAsync") {
+                    else if (huntktm::isCudaFreeAsyncLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaFreeAsyncWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaLaunchKernel") {
+                    else if (huntktm::isCudaLaunchKernelLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaLaunchKernelWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaEventCreate") {
+                    else if (huntktm::isCudaEventCreateLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaEventCreateWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaEventRecord") {
+                    else if (huntktm::isCudaEventRecordLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaEventRecordWrapper);
                         toErase.push_back(callInst);
                     }
-                    else if (funcName == "cudaStreamWaitEvent") {
+                    else if (huntktm::isCudaStreamWaitEventLike(funcName.str())) {
                         replaceCudaWrapper(builder, callInst, cudaStreamWaitEventWrapper);
                         toErase.push_back(callInst);
                     }

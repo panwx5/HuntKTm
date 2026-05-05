@@ -26,6 +26,7 @@
 #include <llvm/Support/Debug.h>
 #include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/ADT/StringRef.h>
+#include "passes/common/runtime_symbols.h"
 #include "passes/analyzer/analyzer.h"
 
 

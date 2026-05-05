@@ -91,12 +91,12 @@ void MemoryObj::retriveSize() {
     Function *Callee = malloc->getCalledFunction();
     auto name = getDemangledName(Callee->getName().str());
 
-    if (name != "cudaMalloc" && name != "cudaMallocAsync") {
+    if (!huntktm::isCudaMallocLike(name) && !huntktm::isCudaMallocAsyncLike(name)) {
         assert(false && "malloc instruction is not found");
     }
 
     // Direct cudaMalloc call
-    if (malloc->arg_size() == 2 || name == "cudaMallocAsync") {
+    if (malloc->arg_size() == 2 || huntktm::isCudaMallocAsyncLike(name)) {
         size = malloc->getArgOperand(1);
         return;
     }
@@ -106,7 +106,7 @@ void MemoryObj::retriveSize() {
             ++I) {
             if (auto CI = dyn_cast<CallInst>(&*I)) {
                 auto n = getDemangledName(CI->getCalledFunction()->getName().str());
-                if (n == "cudaMalloc" || n == "cudaMallocAsync") {
+                if (huntktm::isCudaMallocLike(n) || huntktm::isCudaMallocAsyncLike(n)) {
                     size = CI->getArgOperand(1);
                     return;
                 }
@@ -148,7 +148,7 @@ void MemoryObj::retriveFree() {
                     for (auto load_user : load->users()) {
                         if (auto call = dyn_cast<CallInst>(load_user)) {
                             auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (name == "cudaFree" || name == "cudaFreeAsync") {
+                            if (huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name)) {
                                 free = call;
                                 freeRelatedInstrList.push_back(bitcast);
                                 freeRelatedInstrList.push_back(load);
@@ -174,7 +174,7 @@ void MemoryObj::retriveMemcpy() {
                     for (auto load_user : load->users()) {
                         if (auto call = dyn_cast<CallInst>(load_user)) {
                             auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (name == "cudaMemcpy" || name == "cudaMemcpyAsync") {
+                            if (huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name)) {
                                 memcpyList.push_back(call);
                                 memcpyRelatedInstrMap[call].push_back(bitcast);
                                 memcpyRelatedInstrMap[call].push_back(load);
@@ -366,7 +366,7 @@ void StreamGraphEdge::retriveCreateInstr() {
     for (auto user : event->users()) {
         if (auto call = dyn_cast<CallInst>(user)) {
             auto name = getDemangledName(call->getCalledFunction()->getName().str());
-            if (name == "cudaEventCreate") {
+            if (huntktm::isCudaEventCreateLike(name)) {
                 createCall = call;
                 // dbgs() << "edge event retriveCreateInstr: " << *call << "\n";
                 return;
@@ -386,7 +386,7 @@ void StreamGraphEdge::retriveRecordInstr() {
             for (auto load_user : load->users()) {
                 if (auto call = dyn_cast<CallInst>(load_user)) {
                     auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                    if (name == "cudaEventRecord") {
+                    if (huntktm::isCudaEventRecordLike(name)) {
                         // dbgs() << "edge event retriveRecordInstr: " << *call << "\n";
                         recordRelatedInstrList.push_back(load);
                         assert(isa<LoadInst>(call->getArgOperand(1)));
@@ -412,7 +412,7 @@ void StreamGraphEdge::retriveWaitInstr() {
             for (auto load_user : load->users()) {
                 if (auto call = dyn_cast<CallInst>(load_user)) {
                     auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                    if (name == "cudaStreamWaitEvent") {
+                    if (huntktm::isCudaStreamWaitEventLike(name)) {
                         assert(isa<LoadInst>(call->getArgOperand(0)));
                         waitRelatedInstrList.push_back(dyn_cast<LoadInst>(call->getArgOperand(0)));
                         waitRelatedInstrList.push_back(load);

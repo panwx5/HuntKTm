@@ -438,14 +438,14 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         continue;
                     }
                     // Kernel invoke
-                    if (CI->getCalledFunction()->getName().contains("__cudaPushCallConfiguration")) {
+                    if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
                         Instruction *nextInst = CI->getNextNonDebugInstruction();
                         int idx = 0;
                         // Skip llvm intrinsic calls and find the next kernel invoke
                         while (!isa<CallInst>(nextInst) 
                             || dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().contains("llvm") 
-                            || dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().contains("cudaEventRecord")
-                            || dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().contains("cudaEventCreate")) {
+                            || huntktm::isCudaEventRecordLike(dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().str())
+                            || huntktm::isCudaEventCreateLike(dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().str())) {
                             if (isa<ICmpInst>(nextInst)) {
                                 idx = 1 - dyn_cast<ICmpInst>(nextInst)->isTrueWhenEqual();
                                 nextInst = nextInst->getNextNonDebugInstruction();
@@ -474,38 +474,38 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                             CI->getArgOperand(0), CI->getArgOperand(1), CI->getArgOperand(2), CI->getArgOperand(3)};
                     }
                     // CUDA calls
-                    else if (CI->getCalledFunction()->getName().contains("cudaSetDevice")) {
+                    else if (huntktm::isCudaSetDeviceLike(CI->getCalledFunction()->getName().str())) {
                         // assert(false && "cudaSetDevice is not supported");
                         // dbgs() << "Warning: cudaSetDevice is used\n";
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaMalloc")) {
+                    else if (huntktm::isCudaMallocLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaMemcpyAsync")) {
+                    else if (huntktm::isCudaMemcpyAsyncLike(CI->getCalledFunction()->getName().str())) {
                         GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(4));
                         StreamGraphMemNode *node = new StreamGraphMemNode(CI, stream);
                         result.streamGraph.addNode(node);
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaMemcpy")) {
+                    else if (huntktm::isCudaMemcpyLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaMemset")) {
+                    else if (huntktm::isCudaMemsetLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaFree")) {
+                    else if (huntktm::isCudaFreeLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaStreamCreate")) {
+                    else if (huntktm::isCudaStreamCreateLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaStreamCreateCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaEventCreate")) {
+                    else if (huntktm::isCudaEventCreateLike(CI->getCalledFunction()->getName().str())) {
                         AllocaInst *event = result.streamGraph.retriveEvent(CI->getArgOperand(0));
                         StreamGraphEdge *edge = new StreamGraphEdge(event);
                         result.streamGraph.addEdge(edge);
                         result.cudaEventCreateCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaEventRecord")) {
+                    else if (huntktm::isCudaEventRecordLike(CI->getCalledFunction()->getName().str())) {
                         AllocaInst *event = result.streamGraph.retriveEvent(CI->getArgOperand(0));
                         GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(1));
                         assert(event != nullptr && stream != nullptr && "event or stream in cudaEventRecord is not found");
@@ -514,7 +514,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         edge->setSrc(result.streamGraph.getStreamBackNode(stream));
                     }
                     // @TODO: delete wait_event node when successor node comes
-                    else if (CI->getCalledFunction()->getName().contains("cudaStreamWaitEvent")) {
+                    else if (huntktm::isCudaStreamWaitEventLike(CI->getCalledFunction()->getName().str())) {
                         GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(0));
                         AllocaInst *event = result.streamGraph.retriveEvent(CI->getArgOperand(1));
                         assert(event != nullptr && stream != nullptr && "event or stream in cudaStreamWaitEvent is not found");
@@ -522,13 +522,13 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         StreamGraphNode *node = new StreamGraphNode(CI, CUDA_STREAM_WAIT_EVENT, stream);
                         result.streamGraph.addNode(node);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaDeviceSynchronize")) {
+                    else if (huntktm::isCudaDeviceSynchronizeLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cudaLaunchKernel")) {
+                    else if (huntktm::isCudaLaunchKernelLike(CI->getCalledFunction()->getName().str())) {
                         result.cudaCalls.push_back(CI);
                     }
-                    else if (CI->getCalledFunction()->getName().contains("cuda")) {
+                    else if (huntktm::isAnyCudaLike(CI->getCalledFunction()->getName().str())) {
                         // dbgs() << "Untracked CUDA call: " << CI->getCalledFunction()->getName() << "\n";
                     }
                 }
@@ -575,7 +575,7 @@ CallInst *TaskAnalyzerPass::searchMallocByArg(Value *arg) {
                 // Directly cudaMalloc the pointer
                 if (auto *CI = dyn_cast<CallInst>(user)) {
                     auto name = getDemangledName(CI->getCalledFunction()->getName().str());
-                    if (name == "cudaMalloc") {
+                    if (huntktm::isCudaMallocLike(name)) {
                         return CI;
                     }
                 }
@@ -586,7 +586,7 @@ CallInst *TaskAnalyzerPass::searchMallocByArg(Value *arg) {
                         // // dbgs() << "User: " << *user << "\n";
                         if (auto *CI = dyn_cast<CallInst>(user)) {
                             auto name = getDemangledName(CI->getCalledFunction()->getName().str());
-                            if (name == "cudaMalloc") {
+                            if (huntktm::isCudaMallocLike(name)) {
                                 return CI;
                             }
                         }
@@ -1240,7 +1240,7 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
 
     for (auto inst: result.cudaCalls) {
         auto name = getDemangledName(inst->getCalledFunction()->getName().str());
-        if (name == "cudaStreamCreate" || name == "cudaEventCreate") {
+        if (huntktm::isCudaStreamCreateLike(name) || huntktm::isCudaEventCreateLike(name)) {
             continue;
         }
         if (insertPoint != nullptr) {
@@ -1270,7 +1270,7 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
         for (auto *CI : result.cudaCalls) {
             // dbgs() << "CUDA call: " << *CI << "\n";
             auto name = getDemangledName(CI->getCalledFunction()->getName().str());
-            if (name == "cudaStreamCreate" || name == "cudaEventCreate") {
+            if (huntktm::isCudaStreamCreateLike(name) || huntktm::isCudaEventCreateLike(name)) {
                 continue;
             }
             if (!DT.dominates(inst, CI) && inst != CI) {
@@ -1491,7 +1491,7 @@ bool TaskAnalyzerPass::insertLazySchedule(Module &M) {
     }
     else if (auto mallocInst = dyn_cast<CallInst>(insertPoint)) {
         // use next instruction as insert point if it is cudaMalloc
-        if (mallocInst->getCalledFunction()->getName() == "cudaMalloc") {
+        if (huntktm::isCudaMallocLike(mallocInst->getCalledFunction()->getName().str())) {
             insertPoint = insertPoint->getNextNonDebugInstruction();
         }
     }
@@ -1518,7 +1518,7 @@ void TaskAnalyzerPass::insertCudaLaunchKernelPrepare(Module &M) {
                     if (CI->getCalledFunction() == nullptr) {
                         continue;
                     }
-                    if (CI->getCalledFunction()->getName().contains("__cudaPushCallConfiguration")) {
+                    if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
                         SmallVector<Value *, 4> args;
                         for (int i = 0; i < 4; i ++) {
                             args.push_back(CI->getArgOperand(i));
@@ -1545,7 +1545,7 @@ void TaskAnalyzerPass::insertFakeAddrLookup(Module &M)  {
     // @TODO: make sure all potential lazy calls are considered
     for (auto *CI : potentialLazyCalls) {
         // Skip cudaMalloc calls which would not contain a fake address
-        if (CI->getCalledFunction()->getName().contains("cudaMalloc")) {
+        if (huntktm::isCudaMallocLike(CI->getCalledFunction()->getName().str())) {
             continue;
         }
         builder.SetInsertPoint(CI);
