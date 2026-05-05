@@ -1,0 +1,2 @@
+error: unable to load plugin '/home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperNowrapPass.so': 'Plugin entry point not found in '/home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperNowrapPass.so'. Is this a legacy plugin?'
+1 error generated.

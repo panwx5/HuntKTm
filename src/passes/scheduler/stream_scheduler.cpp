@@ -5,9 +5,12 @@
 #include <set>
 #include <unordered_map>
 #include <llvm/Pass.h>
+#include <llvm/IR/PassManager.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Passes/PassBuilder.h>
+#include <llvm/Passes/PassPlugin.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -683,3 +686,35 @@ char Scheduler::ID = 0;
 
 static RegisterPass<Scheduler> X("SchedulerPass", "A Pass to shedule GPU kernels to multiple streams",
                                 false, false);
+
+namespace {
+
+class SchedulerPluginPass : public PassInfoMixin<SchedulerPluginPass> {
+public:
+    PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
+        Scheduler scheduler;
+        const bool changed = scheduler.runOnModule(M);
+        return changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+    }
+};
+
+} // namespace
+
+extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
+    return {
+        LLVM_PLUGIN_API_VERSION,
+        "SchedulerPass",
+        LLVM_VERSION_STRING,
+        [](PassBuilder &PB) {
+            PB.registerPipelineParsingCallback(
+                [](StringRef Name, ModulePassManager &MPM,
+                   ArrayRef<PassBuilder::PipelineElement>) {
+                    if (Name == "SchedulerPass") {
+                        MPM.addPass(SchedulerPluginPass());
+                        return true;
+                    }
+                    return false;
+                });
+        }
+    };
+}

@@ -1,6 +1,7 @@
 #include "passes/wrapper/wrapper_pass.h"
 #include "passes/analyzer/analyzer.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/DCE.h"
 #include "llvm/Pass.h"
@@ -333,3 +334,41 @@ char WrapperPass::ID = 0;
 // Register for opt
 static RegisterPass<WrapperPass> X("WrapperPass", "A Pass to wrap CUDA functions with LLVM IR wrappers",
                                 false, false);
+
+namespace {
+
+class WrapperPluginPass : public PassInfoMixin<WrapperPluginPass> {
+public:
+    PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
+        bool useMemorySchedule = false;
+#ifdef USE_MEMORY_SCHEDULE
+        useMemorySchedule = true;
+#endif
+        TaskAnalyzerPass analyzer(useMemorySchedule);
+        WrapperPass wrapper;
+        const bool changed =
+            analyzer.runOnModule(M) | wrapper.runOnModule(M);
+        return changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+    }
+};
+
+} // namespace
+
+extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
+    return {
+        LLVM_PLUGIN_API_VERSION,
+        "WrapperPass",
+        LLVM_VERSION_STRING,
+        [](PassBuilder &PB) {
+            PB.registerPipelineParsingCallback(
+                [](StringRef Name, ModulePassManager &MPM,
+                   ArrayRef<PassBuilder::PipelineElement>) {
+                    if (Name == "WrapperPass") {
+                        MPM.addPass(WrapperPluginPass());
+                        return true;
+                    }
+                    return false;
+                });
+        }
+    };
+}
