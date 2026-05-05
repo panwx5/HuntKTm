@@ -35,6 +35,7 @@ namespace graph{
         undone_pred = 0; 
         succ.clear(); 
         pred.clear();
+        setCategory(NodeCategory::Generic);
     }
 
     Node::~Node()
@@ -223,6 +224,16 @@ namespace graph{
         return res;
     }
 
+    void Node::setCategory(NodeCategory new_category)
+    {
+        category = new_category;
+    }
+
+    NodeCategory Node::getCategory() const
+    {
+        return category;
+    }
+
     void Node::SetStream(GlobalVariable * gv, Module & M)
     {
         //do nothing
@@ -298,7 +309,7 @@ namespace graph{
 
     GPUFuncNode::GPUFuncNode(CallInst * ci, Function * cf, bool gpu_f, bool graph_f):FuncNode(ci,cf,gpu_f,graph_f)
     {
-        //do nothing?
+        setCategory(NodeCategory::GPUFunc);
     }
 
     void GPUFuncNode::CollectBBs(Module & M)
@@ -433,11 +444,12 @@ namespace graph{
 
     CPUFuncNode::CPUFuncNode(CallInst * ci, Function * cf, bool gpu_f, bool graph_f):FuncNode(ci,cf,gpu_f,graph_f)
     {
-        //do nothing?
+        setCategory(NodeCategory::CPUFunc);
     }
 
     MemcpyNode::MemcpyNode(CallInst * ci, Function * cf, bool gpu_f = false, bool graph_f = false):FuncNode(ci,cf,gpu_f,graph_f)
     {
+        setCategory(NodeCategory::Memcpy);
         //Init the input/output of memcpy node
         Value * input_arg = ci->getArgOperand(1);
         Value * output_arg = ci->getArgOperand(0);
@@ -773,6 +785,7 @@ namespace graph{
 
     PrefetchNode::PrefetchNode(CallInst * ci, Function * cf, bool gpu_f = false, bool graph_f = false):FuncNode(ci,cf,gpu_f,graph_f)
     {
+        setCategory(NodeCategory::Prefetch);
         Value * input_arg = nullptr;
         Value * output_arg = ci->getOperand(0);
 
@@ -1062,15 +1075,15 @@ namespace graph{
         
 
         FuncNode * new_node;
-        if(isa<GPUFuncNode>(node))
+        if(node->getCategory() == NodeCategory::GPUFunc)
         {
             new_node = new GPUFuncNode(call_inst,called_func,true,true);
         }
-        else if(isa<MemcpyNode>(node))
+        else if(node->getCategory() == NodeCategory::Memcpy)
         {
             new_node = new MemcpyNode(call_inst,called_func,true,true);
         }
-        else if(isa<PrefetchNode>(node))
+        else if(node->getCategory() == NodeCategory::Prefetch)
         {
             new_node = new PrefetchNode(call_inst,called_func,true,true);
         }
@@ -1553,7 +1566,8 @@ namespace graph{
                 {
                     size_t stream_id = node_index % stream_num;
                     // Schedule all memcpy node to stream 0
-                    if (isa<MemcpyNode>(cur_node) || isa<PrefetchNode>(cur_node))
+                    if (cur_node->getCategory() == NodeCategory::Memcpy ||
+                        cur_node->getCategory() == NodeCategory::Prefetch)
                     {
                         stream_id = (cur_stream_id) % stream_num;
                     }
