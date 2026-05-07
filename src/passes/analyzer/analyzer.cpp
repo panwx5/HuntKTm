@@ -465,7 +465,10 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         CallInst *invokeInstr = dyn_cast<CallInst>(nextInst);
                         GlobalVariable *stream = nullptr;
                         if (CI->arg_size() >= 4) {
-                            stream = result.streamGraph.retriveStream(CI->getArgOperand(CI->arg_size() - 1));
+                            Value *streamOperand = CI->getArgOperand(CI->arg_size() - 1);
+                            if (!isa<AllocaInst>(streamOperand)) {
+                                stream = result.streamGraph.retriveStream(streamOperand);
+                            }
                         }
                         // assert(stream != nullptr && "cuStream is not found when kernel invoke collecting");
                         if (stream != nullptr) {
