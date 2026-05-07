@@ -19,8 +19,16 @@ inline bool containsRuntimeName(const std::string &name, const char *cuda_name, 
     return hc_name != nullptr && name.find(hc_name) != std::string::npos;
 }
 
-inline bool isKernelLaunchConfigSymbol(const std::string &name) {
+inline bool isKernelLaunchPopConfigSymbol(const std::string &name) {
     return name.find("__hcPopCallConfiguration") != std::string::npos;
+}
+
+inline bool isKernelLaunchPushConfigSymbol(const std::string &name) {
+    return name.find("__hcPushCallConfiguration") != std::string::npos;
+}
+
+inline bool isKernelLaunchConfigSymbol(const std::string &name) {
+    return isKernelLaunchPopConfigSymbol(name) || isKernelLaunchPushConfigSymbol(name);
 }
 
 inline bool isCudaMallocLike(const std::string &name) { return name == "hcMalloc"; }

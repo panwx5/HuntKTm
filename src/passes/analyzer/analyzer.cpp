@@ -204,12 +204,22 @@ void TaskAnalyzerPass::createCudaTaskScheduleLazy(Module &M) {
 // Create function `void hcLaunchKernelPrepare()`
 void TaskAnalyzerPass::createCudaLaunchKernelPrepare(Module &M) {
     LLVMContext &context = M.getContext();
-    Type *size64Ty = Type::getInt64Ty(context);
-    Type *size32Ty = Type::getInt32Ty(context);
     Type *retTy = Type::getVoidTy(context);
-    
-    SmallVector<Type*> cudaLaunchKernelPrepareArgs = {size64Ty, size32Ty, size64Ty, size32Ty};
-    FunctionType *cudaLaunchKernelPrepareTy = FunctionType::get(retTy, cudaLaunchKernelPrepareArgs, false);
+
+    FunctionType *cudaLaunchKernelPrepareTy = nullptr;
+    if (Function *pushConfig = M.getFunction("__hcPushCallConfiguration")) {
+        SmallVector<Type *, 4> argTypes;
+        for (auto &arg : pushConfig->args()) {
+            argTypes.push_back(arg.getType());
+        }
+        cudaLaunchKernelPrepareTy = FunctionType::get(retTy, argTypes, false);
+    } else {
+        Type *size64Ty = Type::getInt64Ty(context);
+        Type *streamTy = getI8PtrTy(context);
+        Type *packedDimTy = ArrayType::get(size64Ty, 2);
+        SmallVector<Type *> argTypes = {packedDimTy, packedDimTy, size64Ty, streamTy};
+        cudaLaunchKernelPrepareTy = FunctionType::get(retTy, argTypes, false);
+    }
     hcLaunchKernelPrepare = M.getOrInsertFunction("hcLaunchKernelPrepare", cudaLaunchKernelPrepareTy);
 }
 
@@ -440,7 +450,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         continue;
                     }
                     // Kernel launch prepare/configuration
-                    if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
+                    if (huntktm::isKernelLaunchPopConfigSymbol(CI->getCalledFunction()->getName().str())) {
                         Instruction *nextInst = CI->getNextNonDebugInstruction();
                         int idx = 0;
                         // Skip llvm intrinsic calls and find the next kernel invoke
@@ -1529,9 +1539,9 @@ void TaskAnalyzerPass::insertCudaLaunchKernelPrepare(Module &M) {
                     if (CI->getCalledFunction() == nullptr) {
                         continue;
                     }
-                    if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
+                    if (huntktm::isKernelLaunchPushConfigSymbol(CI->getCalledFunction()->getName().str())) {
                         SmallVector<Value *, 4> args;
-                        for (int i = 0; i < 4; i ++) {
+                        for (unsigned i = 0; i < CI->arg_size(); i ++) {
                             args.push_back(CI->getArgOperand(i));
                         }
                         builder.SetInsertPoint(CI);

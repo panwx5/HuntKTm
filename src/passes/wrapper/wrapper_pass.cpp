@@ -133,22 +133,23 @@ void WrapperPass::createCudaFreeAsyncWrapper(Module &M) {
 
 void WrapperPass::createCudaLaunchKernelWrapper(Module &M) {
     LLVMContext &context = M.getContext();
-    Type *retTy = Type::getInt32Ty(context);
-    Type *KernelFuncPtrTy = PointerType::getUnqual(Type::getInt8Ty(context));
-    Type *dim3Int64Ty = Type::getInt64Ty(context);
-    Type *dim3Int32Ty = Type::getInt32Ty(context);
-    Type *argTy = PointerType::getUnqual(PointerType::getUnqual(Type::getInt8Ty(context)));
-    Type *shmSizeTy = Type::getInt64Ty(context);
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
-    // struct.hcStream_st is not defined in the program
-    if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.hcStream_st");
+    FunctionType *cudaLaunchTy = nullptr;
+    if (Function *launchFunc = M.getFunction("hcLaunchKernel")) {
+        cudaLaunchTy = launchFunc->getFunctionType();
+    } else {
+        Type *retTy = Type::getInt32Ty(context);
+        Type *KernelFuncPtrTy = getI8PtrTy(context);
+        Type *packedDimTy = ArrayType::get(Type::getInt64Ty(context), 2);
+        Type *argTy = PointerType::getUnqual(getI8PtrTy(context));
+        Type *shmSizeTy = Type::getInt64Ty(context);
+        StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+        if (streamStructTy == nullptr) {
+            streamStructTy = StructType::create(context, "struct.hcStream_st");
+        }
+        Type *streamTy = PointerType::getUnqual(streamStructTy);
+        SmallVector<Type*, 6> cudaLaunchArgs = {KernelFuncPtrTy, packedDimTy, packedDimTy, argTy, shmSizeTy, streamTy};
+        cudaLaunchTy = FunctionType::get(retTy, cudaLaunchArgs, false);
     }
-    
-    // Type *streamTy = PointerType::getUnqual(StructType::getTypeByName(context, "struct.hcStream_st"));
-    Type *streamTy = PointerType::getUnqual(streamStructTy);
-    SmallVector<Type*, 8> cudaLaunchArgs = {KernelFuncPtrTy, dim3Int64Ty, dim3Int32Ty, dim3Int64Ty, dim3Int32Ty, argTy, shmSizeTy, streamTy};
-    FunctionType *cudaLaunchTy = FunctionType::get(retTy, cudaLaunchArgs, false);
     hcLaunchKernelWrapper = M.getOrInsertFunction("hcLaunchKernelWrapper", cudaLaunchTy);
 }
 

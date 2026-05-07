@@ -234,12 +234,16 @@ hcError_t hcLaunchKernelWrapper(void *func, dim3 grid_dim, dim3 block_dim, void 
     return err;
 }
 
-// Ensure that the task is scheduled before launching a kernel
-void hcLaunchKernelPrepare(uint64_t grid_dim_xy, int grid_dim_z, uint64_t block_dim_xy, int block_dim_z) {
-    int gx = (grid_dim_xy & 0x00000000FFFFFFFF);
-    int gy = (grid_dim_xy & 0xFFFFFFFF00000000) >> 32, gz = grid_dim_z;
-    int bx = (block_dim_xy & 0x00000000FFFFFFFF);
-    int by = (block_dim_xy & 0xFFFFFFFF00000000) >> 32, bz = block_dim_z;
+// Ensure that the task is scheduled before launching a kernel.
+void hcLaunchKernelPrepare(dim3 grid_dim, dim3 block_dim, size_t shared_mem = 0, cudaStream_t original_stream = 0) {
+    (void)shared_mem;
+    (void)original_stream;
+    int gx = static_cast<int>(grid_dim.x);
+    int gy = static_cast<int>(grid_dim.y);
+    int gz = static_cast<int>(grid_dim.z);
+    int bx = static_cast<int>(block_dim.x);
+    int by = static_cast<int>(block_dim.y);
+    int bz = static_cast<int>(block_dim.z);
     WRAPPER_LOG("hcLaunchKernelPrepare: %s", R->is_lazy() ? "lazy" : "eager");
     WRAPPER_LOG("grid_dim: (%d, %d, %d), block_dim: (%d, %d, %d)", gx, gy, gz, bx, by, bz);
     
