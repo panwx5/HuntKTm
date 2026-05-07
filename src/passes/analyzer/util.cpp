@@ -12,6 +12,7 @@
 #include <set>
 #include <map>
 #include <string>
+#include <unordered_map>
 
 /***********************************************************************************
  *                                       Util
@@ -27,6 +28,128 @@ std::string getDemangledName(std::string mangledName) {
   else
     return IPD.finishDemangle(nullptr, nullptr);
 }
+
+namespace {
+
+Value *stripAddressTrace(Value *V) {
+    while (true) {
+        if (auto *BC = dyn_cast<BitCastInst>(V)) {
+            V = BC->getOperand(0);
+        }
+        else if (auto *ASC = dyn_cast<AddrSpaceCastInst>(V)) {
+            V = ASC->getOperand(0);
+        }
+        else if (auto *GEP = dyn_cast<GetElementPtrInst>(V)) {
+            V = GEP->getPointerOperand();
+        }
+        else {
+            return V;
+        }
+    }
+}
+
+void appendUniqueInstruction(SmallVectorImpl<Instruction *> &list, Instruction *I) {
+    if (I == nullptr) {
+        return;
+    }
+    for (Instruction *existing : list) {
+        if (existing == I) {
+            return;
+        }
+    }
+    list.push_back(I);
+}
+
+bool argumentReferencesTarget(Value *candidate, Value *target, SmallVectorImpl<Instruction *> &trace) {
+    SmallVector<Value *, 8> worklist{candidate};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *cur = worklist.pop_back_val();
+        if (cur == nullptr || !visited.insert(cur).second) {
+            continue;
+        }
+        cur = stripAddressTrace(cur);
+        if (cur == target) {
+            return true;
+        }
+        if (auto *LI = dyn_cast<LoadInst>(cur)) {
+            Value *ptr = stripAddressTrace(LI->getPointerOperand());
+            if (ptr == target) {
+                appendUniqueInstruction(trace, LI);
+                return true;
+            }
+            worklist.push_back(ptr);
+            continue;
+        }
+        if (auto *PHI = dyn_cast<PHINode>(cur)) {
+            for (Value *incoming : PHI->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *Sel = dyn_cast<SelectInst>(cur)) {
+            worklist.push_back(Sel->getTrueValue());
+            worklist.push_back(Sel->getFalseValue());
+            continue;
+        }
+        if (auto *I = dyn_cast<Instruction>(cur)) {
+            for (Value *operand : I->operands()) {
+                worklist.push_back(operand);
+            }
+        }
+    }
+    return false;
+}
+
+void collectTargetRelatedRuntimeCalls(
+    Value *target,
+    SmallVectorImpl<CallInst *> &calls,
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> &relatedMap) {
+    SmallVector<Value *, 16> worklist{target};
+    SmallPtrSet<Value *, 32> visited;
+    while (!worklist.empty()) {
+        Value *cur = worklist.pop_back_val();
+        if (cur == nullptr || !visited.insert(cur).second) {
+            continue;
+        }
+        for (User *user : cur->users()) {
+            if (auto *CI = dyn_cast<CallInst>(user)) {
+                Function *called = CI->getCalledFunction();
+                if (called == nullptr || relatedMap.count(CI) != 0) {
+                    continue;
+                }
+                auto name = getDemangledName(called->getName().str());
+                const bool isFreeLike = huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name);
+                const bool isMemcpyLike = huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name);
+                if (!isFreeLike && !isMemcpyLike) {
+                    continue;
+                }
+                SmallVector<Instruction *> related;
+                bool matched = false;
+                if (CI->arg_size() >= 1) {
+                    matched |= argumentReferencesTarget(CI->getArgOperand(0), target, related);
+                }
+                if (isMemcpyLike && CI->arg_size() >= 2) {
+                    matched |= argumentReferencesTarget(CI->getArgOperand(1), target, related);
+                }
+                if (matched) {
+                    appendUniqueInstruction(related, CI);
+                    calls.push_back(CI);
+                    relatedMap[CI] = related;
+                }
+                continue;
+            }
+            if (auto *I = dyn_cast<Instruction>(user)) {
+                if (isa<BitCastInst>(I) || isa<AddrSpaceCastInst>(I) || isa<GetElementPtrInst>(I) ||
+                    isa<LoadInst>(I) || isa<SelectInst>(I) || isa<PHINode>(I)) {
+                    worklist.push_back(I);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
 
 void Dim::retriveCtor() {
     assert(dim3 && "dim3 should not be null when retriving ctor");
@@ -140,25 +263,15 @@ void MemoryObj::retriveTarget() {
 
 void MemoryObj::retriveFree() {
     assert(malloc && target && "Malloc should not be empty when retriving free");
-    Value *ans = target;
-    for (auto user : target->users()) {
-        if (auto bitcast = dyn_cast<BitCastInst>(user)) {
-            for (auto bitcast_user : bitcast->users()) {
-                if (auto load = dyn_cast<LoadInst>(bitcast_user)) {
-                    for (auto load_user : load->users()) {
-                        if (auto call = dyn_cast<CallInst>(load_user)) {
-                            auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name)) {
-                                free = call;
-                                freeRelatedInstrList.push_back(bitcast);
-                                freeRelatedInstrList.push_back(load);
-                                freeRelatedInstrList.push_back(call);
-                                return;
-                            }
-                        }
-                    }
-                }
-            }
+    SmallVector<CallInst *> freeCalls;
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
+    collectTargetRelatedRuntimeCalls(target, freeCalls, relatedMap);
+    for (auto *call : freeCalls) {
+        auto name = getDemangledName(call->getCalledFunction()->getName().str());
+        if (huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name)) {
+            free = call;
+            freeRelatedInstrList = relatedMap[call];
+            return;
         }
     }
     assert(false && "Free instruction is not found for memory object");
@@ -166,24 +279,12 @@ void MemoryObj::retriveFree() {
 
 void MemoryObj::retriveMemcpy() {
     assert(malloc && target && "Malloc and target should not be empty when retriving cudaMemcpy");
-    Value *ans = target;
-    for (auto user : target->users()) {
-        if (auto bitcast = dyn_cast<BitCastInst>(user)) {
-            for (auto bitcast_user : bitcast->users()) {
-                if (auto load = dyn_cast<LoadInst>(bitcast_user)) {
-                    for (auto load_user : load->users()) {
-                        if (auto call = dyn_cast<CallInst>(load_user)) {
-                            auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name)) {
-                                memcpyList.push_back(call);
-                                memcpyRelatedInstrMap[call].push_back(bitcast);
-                                memcpyRelatedInstrMap[call].push_back(load);
-                                memcpyRelatedInstrMap[call].push_back(call);
-                            }
-                        }
-                    }
-                }
-            }
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
+    collectTargetRelatedRuntimeCalls(target, memcpyList, relatedMap);
+    for (auto *call : memcpyList) {
+        auto name = getDemangledName(call->getCalledFunction()->getName().str());
+        if (huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name)) {
+            memcpyRelatedInstrMap[call] = relatedMap[call];
         }
     }
     if (memcpyList.size() == 0) {
