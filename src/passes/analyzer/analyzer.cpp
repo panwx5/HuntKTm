@@ -1501,21 +1501,45 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
     Value *numThread = ConstantInt::get(Type::getInt32Ty(M.getContext()), 0);
     Value *numRegister = ConstantInt::get(Type::getInt32Ty(M.getContext()), 0);
     Value *numSharedMem = ConstantInt::get(Type::getInt32Ty(M.getContext()), 0);
+    std::map<Value *, Value *> materializedValues;
+    std::function<Value *(Value *)> materializeBeforeInsertPoint = [&](Value *value) -> Value * {
+        auto *inst = dyn_cast<Instruction>(value);
+        if (inst == nullptr) {
+            return value;
+        }
+        auto existing = materializedValues.find(inst);
+        if (existing != materializedValues.end()) {
+            return existing->second;
+        }
+        if (inst->getFunction() == insertPoint->getFunction() && DT.dominates(inst, insertPoint)) {
+            return inst;
+        }
+        Instruction *cloned = inst->clone();
+        materializedValues[inst] = cloned;
+        for (auto &operand : cloned->operands()) {
+            operand.set(materializeBeforeInsertPoint(operand.get()));
+        }
+        cloned->insertBefore(insertPoint);
+        return cloned;
+    };
+    auto buildDimTotalSize = [&](Dim &dim) -> Value * {
+        dim.retriveDim();
+        SmallVector<Value *, 3> args = dim.getArgs();
+        assert(args.size() > 0 && "dim args should not be empty");
+        Value *totalSize = materializeBeforeInsertPoint(args[0]);
+        for (int idx = 1; idx < args.size(); ++idx) {
+            totalSize = builder.CreateMul(totalSize, materializeBeforeInsertPoint(args[idx]), "totalSize");
+        }
+        return totalSize;
+    };
     // Select the first kernel invoke of each stream
     for (int i = 0; i < graph.getNumStream(); i ++) {
         SmallVector<StreamGraphNode *> streamVector = graph.getStreamVector(i);
         for (int j = 0; j < streamVector.size(); j ++) {
             if (streamVector[j]->kind == KERNEL_INVOKE) {
-                // dbgs() << "first kernel invoke of stream " << i << ": " << *(streamVector[j]->call) << "\n";
                 auto kernelInvoke = result.getKernelInvoke(streamVector[j]->call);
-                if (DT.dominates(insertPoint, kernelInvoke->gridDim.getCtor())) {
-                    kernelInvoke->gridDim.moveCtorBefore(insertPoint);
-                }
-                if (DT.dominates(insertPoint, kernelInvoke->blockDim.getCtor())) {
-                    kernelInvoke->blockDim.moveCtorBefore(insertPoint);
-                }
-                Value *curGridSize = kernelInvoke->gridDim.getTotalSize();
-                Value *curBlockSize = kernelInvoke->blockDim.getTotalSize();
+                Value *curGridSize = buildDimTotalSize(kernelInvoke->gridDim);
+                Value *curBlockSize = buildDimTotalSize(kernelInvoke->blockDim);
                 Value *curNumThread = builder.CreateMul(curGridSize, curBlockSize, "numThread");
                 Value *curNumRegister = builder.CreateMul(curNumThread, ConstantInt::get(Type::getInt32Ty(M.getContext()), kernelInvoke->numRegister), "numRegister");
                 Value *curNumSharedMem = builder.CreateMul(curGridSize, ConstantInt::get(Type::getInt32Ty(M.getContext()), kernelInvoke->numSharedMem), "numSharedMem");
