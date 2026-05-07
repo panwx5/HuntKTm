@@ -281,10 +281,10 @@ void MemoryObj::retriveTarget() {
 
 void MemoryObj::retriveFree() {
     assert(malloc && target && "Malloc should not be empty when retriving free");
-    SmallVector<CallInst *> freeCalls;
+    SmallVector<CallInst *> relatedCalls;
     std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
-    collectTargetRelatedRuntimeCalls(target, freeCalls, relatedMap);
-    for (auto *call : freeCalls) {
+    collectTargetRelatedRuntimeCalls(target, relatedCalls, relatedMap);
+    for (auto *call : relatedCalls) {
         auto name = getDemangledName(call->getCalledFunction()->getName().str());
         if (huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name)) {
             free = call;
@@ -297,11 +297,13 @@ void MemoryObj::retriveFree() {
 
 void MemoryObj::retriveMemcpy() {
     assert(malloc && target && "Malloc and target should not be empty when retriving cudaMemcpy");
+    SmallVector<CallInst *> relatedCalls;
     std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
-    collectTargetRelatedRuntimeCalls(target, memcpyList, relatedMap);
-    for (auto *call : memcpyList) {
+    collectTargetRelatedRuntimeCalls(target, relatedCalls, relatedMap);
+    for (auto *call : relatedCalls) {
         auto name = getDemangledName(call->getCalledFunction()->getName().str());
         if (huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name)) {
+            memcpyList.push_back(call);
             memcpyRelatedInstrMap[call] = relatedMap[call];
         }
     }
