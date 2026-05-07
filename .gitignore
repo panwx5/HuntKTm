@@ -27,3 +27,4 @@ result*
 *.err
 *_probe
 *_vprobe
+*.hcfb
