@@ -1269,7 +1269,7 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
         loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
         freeAsyncArgs.push_back(loadStream);
 
-        CallInst *freeAsync = CallInst::Create(hcFreeAsyncFunc, freeAsyncArgs, , insertPoint);
+        CallInst *freeAsync = CallInst::Create(hcFreeAsyncFunc, freeAsyncArgs, "", insertPoint);
         free->replaceAllUsesWith(freeAsync);
         memObj->setFree(freeAsync);
         result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), free), result.runtimeCalls.end());

@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 BUILD_DIR="./build"
 LIB_DIR="./lib"
 SCHEDULERPASS_DIR="./passes/scheduler"
