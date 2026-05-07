@@ -7,6 +7,7 @@
 #include <semaphore.h>
 #include <chrono>
 #include <thread>
+#include <set>
 
 Runtime::Runtime() {
     comm = nullptr;
@@ -64,7 +65,7 @@ void Runtime::initialize() {
 
     // Use the mapped memory
     comm = (comm_t *)(addr);
-    comm_size = sizeof(comm_t);
+    comm_size = size;
     opened_file = fd;
     running_tasks = (Task *)((char *)addr + sizeof(comm_t));
     // stream_pool = (cudaStream_t *)((char *)addr + sizeof(comm_t) + sizeof(Task) * MAX_TASK_RUNNING);
@@ -85,15 +86,40 @@ void Runtime::initialize() {
 }
 
 void Runtime::finalize() {
+    if (device_id >= 0) {
+        CUDA_SAFE_CALL(hcDeviceSynchronize());
+
+        std::set<cudaEvent_t> destroyed_events;
+        for (const auto &entry : event_map) {
+            cudaEvent_t event = entry.second;
+            if (event == nullptr || !destroyed_events.insert(event).second) {
+                continue;
+            }
+            CUDA_SAFE_CALL(hcEventSynchronize(event));
+            CUDA_SAFE_CALL(hcEventDestroy(event));
+        }
+
+        std::set<cudaStream_t> destroyed_streams;
+        for (cudaStream_t stream : runtime_streams) {
+            if (stream == nullptr || !destroyed_streams.insert(stream).second) {
+                continue;
+            }
+            CUDA_SAFE_CALL(hcStreamSynchronize(stream));
+            CUDA_SAFE_CALL(hcStreamDestroy(stream));
+        }
+    }
+
     // Unmap the memory
     if (munmap(static_cast<void*>(comm), comm_size) == -1) {
-        RUNTIME_LOG("munmap error: %s\n", strerror(errno));
+        RUNTIME_LOG("munmap error: %s
+", strerror(errno));
         assert(false && "munmap error");
     }
 
     // Close the file
     if (close(opened_file) == -1) {
-        RUNTIME_LOG("file close error: %s\n", strerror(errno));
+        RUNTIME_LOG("file close error: %s
+", strerror(errno));
         assert(false && "file close error");
     }
 
@@ -454,7 +480,7 @@ void Runtime::schedule_task(Task &new_task) {
         event_map.clear();
         next_runtime_stream = 0;
         for (int i = 0; i < k.result.num_stream; ++i) {
-            runtime_streams.push_back(allocate_runtime_stream());
+            allocate_runtime_stream();
         }
         next_runtime_stream = 0;
         RUNTIME_LOG("scheduled task %d to device %d", k.task_id, device_id);
