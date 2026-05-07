@@ -33,6 +33,109 @@ static Type *getI8PtrTy(LLVMContext &context) {
     return PointerType::getUnqual(Type::getInt8Ty(context));
 }
 
+namespace {
+
+bool isMetaxDeviceStubFunction(const Function *F) {
+    return F && F->getName().contains("__device_stub__");
+}
+
+bool isDim3Alloca(const Value *V) {
+    auto *AI = dyn_cast<AllocaInst>(V);
+    if (!AI) {
+        return false;
+    }
+    auto *ST = dyn_cast<StructType>(AI->getAllocatedType());
+    return ST && !ST->isLiteral() && ST->getStructName() == "struct.dim3";
+}
+
+Value *stripPointerProducer(Value *V) {
+    while (true) {
+        if (auto *BC = dyn_cast<BitCastInst>(V)) {
+            V = BC->getOperand(0);
+        }
+        else if (auto *ASC = dyn_cast<AddrSpaceCastInst>(V)) {
+            V = ASC->getOperand(0);
+        }
+        else if (auto *GEP = dyn_cast<GetElementPtrInst>(V)) {
+            V = GEP->getPointerOperand();
+        }
+        else {
+            return V;
+        }
+    }
+}
+
+bool isLlvmMemcpyCall(const CallInst *CI) {
+    const Function *F = CI ? CI->getCalledFunction() : nullptr;
+    return F && F->getName().contains("llvm.memcpy");
+}
+
+Value *findDim3StorageFromPackedArg(Value *packedArg) {
+    SmallVector<Value *, 8> worklist{packedArg};
+    std::set<Value *> visited;
+    while (!worklist.empty()) {
+        Value *cur = worklist.pop_back_val();
+        if (cur == nullptr || visited.count(cur)) {
+            continue;
+        }
+        visited.insert(cur);
+        cur = stripPointerProducer(cur);
+
+        if (isDim3Alloca(cur)) {
+            return cur;
+        }
+
+        if (auto *LI = dyn_cast<LoadInst>(cur)) {
+            Value *storage = stripPointerProducer(LI->getPointerOperand());
+            worklist.push_back(storage);
+            for (User *user : storage->users()) {
+                auto *CI = dyn_cast<CallInst>(user);
+                if (!isLlvmMemcpyCall(CI) || CI->arg_size() < 2) {
+                    continue;
+                }
+                if (stripPointerProducer(CI->getArgOperand(0)) == storage) {
+                    worklist.push_back(CI->getArgOperand(1));
+                }
+            }
+            continue;
+        }
+
+        if (auto *I = dyn_cast<Instruction>(cur)) {
+            for (Value *op : I->operands()) {
+                worklist.push_back(op);
+            }
+        }
+    }
+    return nullptr;
+}
+
+CallInst *findHostKernelInvokeAfterPush(CallInst *pushConfig) {
+    Instruction *nextInst = pushConfig->getNextNonDebugInstruction();
+    int successorIndex = 0;
+    while (nextInst) {
+        if (auto *CI = dyn_cast<CallInst>(nextInst)) {
+            Function *called = CI->getCalledFunction();
+            if (isMetaxDeviceStubFunction(called)) {
+                return CI;
+            }
+        }
+        if (auto *cmp = dyn_cast<ICmpInst>(nextInst)) {
+            successorIndex = 1 - static_cast<int>(cmp->isTrueWhenEqual());
+            nextInst = nextInst->getNextNonDebugInstruction();
+        }
+        else if (auto *branch = dyn_cast<BranchInst>(nextInst)) {
+            unsigned idx = branch->isConditional() ? successorIndex : 0;
+            nextInst = branch->getSuccessor(idx)->getFirstNonPHIOrDbg();
+        }
+        else {
+            nextInst = nextInst->getNextNonDebugInstruction();
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 void printProgram(Module &M) {
     std::error_code EC;
     raw_fd_ostream dest("tmp_opt.ll", EC);
@@ -439,7 +542,7 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
 
     // Collect kernel invokes and CUDA calls
     for (auto &F : M) {
-        if (F.isDeclaration()) {
+        if (F.isDeclaration() || isMetaxDeviceStubFunction(&F)) {
             continue;
         }
         for (auto &BB : F) {
@@ -450,46 +553,29 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         continue;
                     }
                     // Kernel launch prepare/configuration
-                    if (huntktm::isKernelLaunchPopConfigSymbol(CI->getCalledFunction()->getName().str())) {
-                        Instruction *nextInst = CI->getNextNonDebugInstruction();
-                        int idx = 0;
-                        // Skip llvm intrinsic calls and find the next kernel invoke
-                        while (!isa<CallInst>(nextInst) 
-                            || dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().contains("llvm") 
-                            || huntktm::isCudaEventRecordLike(dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().str())
-                            || huntktm::isCudaEventCreateLike(dyn_cast<CallInst>(nextInst)->getCalledFunction()->getName().str())) {
-                            if (isa<ICmpInst>(nextInst)) {
-                                idx = 1 - dyn_cast<ICmpInst>(nextInst)->isTrueWhenEqual();
-                                nextInst = nextInst->getNextNonDebugInstruction();
-                            }
-                            else if (isa<BranchInst>(nextInst)) {
-                                nextInst = dyn_cast<BranchInst>(nextInst)->getSuccessor(idx)->getFirstNonPHIOrDbg();
-                            }
-                            else {
-                                nextInst = nextInst->getNextNonDebugInstruction();
-                            }
+                    if (huntktm::isKernelLaunchPushConfigSymbol(CI->getCalledFunction()->getName().str())) {
+                        CallInst *invokeInstr = findHostKernelInvokeAfterPush(CI);
+                        if (invokeInstr == nullptr) {
+                            continue;
                         }
-                        assert(nextInst != nullptr && "No kernel invoke found");
-
-                        // Collect kernel invoke instruction and its thread size (gridDim and blockDim)
-                        CallInst *invokeInstr = dyn_cast<CallInst>(nextInst);
                         GlobalVariable *stream = nullptr;
                         if (CI->arg_size() >= 4) {
-                            Value *streamOperand = CI->getArgOperand(CI->arg_size() - 1);
-                            if (!isa<AllocaInst>(streamOperand)) {
+                            Value *streamOperand = CI->getArgOperand(3);
+                            if (!isa<ConstantPointerNull>(streamOperand)) {
                                 stream = result.streamGraph.retriveStream(streamOperand);
                             }
                         }
-                        // assert(stream != nullptr && "cuStream is not found when kernel invoke collecting");
                         if (stream != nullptr) {
                             StreamGraphNode *node = new StreamGraphNode(invokeInstr, KERNEL_INVOKE, stream);
                             result.streamGraph.addNode(node);
                         }
                         result.kernelInvokeMap[invokeInstr] = new KernelInvoke(invokeInstr, CI, stream);
-
                         result.kernelInvokes.push_back(invokeInstr);
                         result.threadSizeMap[invokeInstr] = {
                             CI->getArgOperand(0), CI->getArgOperand(1), CI->getArgOperand(2), CI->getArgOperand(3)};
+                    }
+                    else if (huntktm::isKernelLaunchPopConfigSymbol(CI->getCalledFunction()->getName().str())) {
+                        continue;
                     }
                     // CUDA calls
                     else if (huntktm::isCudaSetDeviceLike(CI->getCalledFunction()->getName().str())) {
@@ -714,25 +800,19 @@ bool TaskAnalyzerPass::analyzeThreadRequirement(Module &M) {
         CallInst *launchPrepare = invokeInfo->launchPrepare;
 
         // Find grid dim ctor
-        Instruction *instr = dyn_cast<Instruction>(launchPrepare->getArgOperand(0));
-        assert(instr && "GridDim ctor not found");
-        LoadInst *load = dyn_cast<LoadInst>(instr);
-        assert(load && "xxx");
-        BitCastInst *bitcast = dyn_cast<BitCastInst>(load->getOperand(0));
-        assert(bitcast && isDim3Struct(bitcast->getSrcTy()) && "yyy");
-        Value *dim3 = bitcast->getOperand(0);
+        Value *dim3 = findDim3StorageFromPackedArg(launchPrepare->getArgOperand(0));
+        if (dim3 == nullptr) {
+            return false;
+        }
         invokeInfo->gridDim.setDim3(dim3);
         invokeInfo->gridDim.retriveCtor();
         invokeInfo->gridDim.retriveDim();
 
         // Find block dim ctor
-        instr = dyn_cast<Instruction>(launchPrepare->getArgOperand(2));
-        assert(instr && "GridDim ctor not found");
-        load = dyn_cast<LoadInst>(instr);
-        assert(load && "xxx");
-        bitcast = dyn_cast<BitCastInst>(load->getOperand(0));
-        assert(bitcast && isDim3Struct(bitcast->getSrcTy()) && "yyy");
-        dim3 = bitcast->getOperand(0);
+        dim3 = findDim3StorageFromPackedArg(launchPrepare->getArgOperand(1));
+        if (dim3 == nullptr) {
+            return false;
+        }
         invokeInfo->blockDim.setDim3(dim3);
         invokeInfo->blockDim.retriveCtor();
         invokeInfo->blockDim.retriveDim();
