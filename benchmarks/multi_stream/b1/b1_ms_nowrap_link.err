@@ -1,0 +1,9 @@
+/usr/bin/ld: /tmp/b1_ms_nowrap-d83773.o: in function `__hc_module_ctor':
+b1.cu:(.text+0x6f0): undefined reference to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8'
+/usr/bin/ld: b1.cu:(.text+0x6f4): undefined reference to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8'
+/usr/bin/ld: b1.cu:(.text+0x704): undefined reference to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8'
+/usr/bin/ld: b1.cu:(.text+0x708): undefined reference to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8'
+/usr/bin/ld: b1.cu:(.text+0x734): undefined reference to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8'
+/usr/bin/ld: /tmp/b1_ms_nowrap-d83773.o:b1.cu:(.text+0x738): more undefined references to `__hc_gpubin_handle_uuid_9ad9eb881cb579e8' follow
+/usr/bin/ld: /tmp/b1_ms_nowrap-d83773.o:(.hcFatBinSegment+0x8): undefined reference to `__hc_fatbin_uuid_9ad9eb881cb579e8'
+htcc: error: linker command failed with exit code 1 (use -v to see invocation)
