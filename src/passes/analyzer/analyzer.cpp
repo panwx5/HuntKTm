@@ -5,6 +5,7 @@
 #include <stack>
 #include <queue>
 #include <map>
+#include <functional>
 #include "passes/analyzer/analyzer.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/IR/Constants.h"
@@ -1215,13 +1216,37 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
             }
         }
 
-        for (auto &use : D2HMemNode->call->operands()) {
-            if (auto *useInst = dyn_cast<Instruction>(use)) {
-                auto mapped = cloneMap.find(useInst);
-                if (mapped != cloneMap.end()) {
-                    D2HMemNode->call->replaceUsesOfWith(useInst, mapped->second);
+        DT.recalculate(*(insertPoint->getFunction()));
+        auto materializeOperand = [&](Value *operand) -> Value * {
+            auto *operandInst = dyn_cast<Instruction>(operand);
+            if (operandInst == nullptr) {
+                return operand;
+            }
+            auto mapped = cloneMap.find(operandInst);
+            if (mapped != cloneMap.end()) {
+                return mapped->second;
+            }
+            if (operandInst->getFunction() == insertPoint->getFunction() &&
+                DT.dominates(operandInst, insertPoint)) {
+                return operandInst;
+            }
+            Instruction *cloned = operandInst->clone();
+            cloneMap[operandInst] = cloned;
+            cloned->insertBefore(insertPoint);
+            for (auto &clonedOperand : cloned->operands()) {
+                if (auto *clonedOperandInst = dyn_cast<Instruction>(clonedOperand)) {
+                    auto clonedMapped = cloneMap.find(clonedOperandInst);
+                    if (clonedMapped != cloneMap.end()) {
+                        clonedOperand.set(clonedMapped->second);
+                    }
                 }
             }
+            memcpyRelatedInstrList.push_back(cloned);
+            return cloned;
+        };
+
+        for (unsigned argIdx = 0; argIdx < D2HMemNode->call->arg_size(); ++argIdx) {
+            D2HMemNode->call->setArgOperand(argIdx, materializeOperand(D2HMemNode->call->getArgOperand(argIdx)));
         }
 
         loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
