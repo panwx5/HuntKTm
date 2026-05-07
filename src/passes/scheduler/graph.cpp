@@ -368,7 +368,7 @@ namespace graph{
                             one_bb_split_flag = true;
                         }
                     }
-                    else if (huntktm::isKernelLaunchConfigSymbol(Dim3_Inst->getCalledFunction()->getName().str())) {
+                    else if (huntktm::isKernelLaunchPushConfigSymbol(Dim3_Inst->getCalledFunction()->getName().str())) {
                         addBB(direct_pred_bb);
                         one_bb_split_flag = true;
                         continue;
@@ -397,7 +397,7 @@ namespace graph{
         auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
         auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
-        //Locate the hipPushCallConfig inst, which is the first inst of its BB
+        // Locate the Metax host-side launch config that carries the stream.
         for(BasicBlock * bb : own_bbs)
         {
             for(auto inst = bb->begin(), inst_end = bb->end(); inst != inst_end; inst++)
@@ -409,7 +409,7 @@ namespace graph{
                     if(called_func == nullptr) continue;
                     else
                     {
-                        if(huntktm::isKernelLaunchConfigSymbol(called_func->getName().str()))
+                        if(huntktm::isKernelLaunchPushConfigSymbol(called_func->getName().str()))
                         {
                             //errs()<<"Find it\n";
                             PushCallConfig_Inst = call_inst;
