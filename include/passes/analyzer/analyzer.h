@@ -45,8 +45,8 @@ struct Dim {
     Value *dim3;
     SmallVector<Value *, 3> args;
 
-    Dim() {}
-    Dim(CallInst *instr): ctor(instr) {}
+    Dim(): ctor(nullptr), dim3(nullptr) {}
+    Dim(CallInst *instr): ctor(instr), dim3(nullptr) {}
 
     void setDim3(Value *val) {
         dim3 = val;

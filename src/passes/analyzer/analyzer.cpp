@@ -71,6 +71,66 @@ bool isLlvmMemcpyCall(const CallInst *CI) {
     return F && F->getName().contains("llvm.memcpy");
 }
 
+bool hasDim3Ctor(Value *storage) {
+    if (storage == nullptr) {
+        return false;
+    }
+    for (User *user : storage->users()) {
+        auto *CI = dyn_cast<CallInst>(user);
+        if (CI == nullptr || CI->getCalledFunction() == nullptr || CI->arg_size() == 0) {
+            continue;
+        }
+        if (getDemangledName(CI->getCalledFunction()->getName().str()) != "dim3") {
+            continue;
+        }
+        if (stripPointerProducer(CI->getArgOperand(0)) == storage) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void enqueueMemcpySourcesForStorage(Value *storage, SmallVectorImpl<Value *> &worklist) {
+    storage = stripPointerProducer(storage);
+    for (User *user : storage->users()) {
+        auto *CI = dyn_cast<CallInst>(user);
+        if (!isLlvmMemcpyCall(CI) || CI->arg_size() < 2) {
+            continue;
+        }
+        if (stripPointerProducer(CI->getArgOperand(0)) == storage) {
+            worklist.push_back(CI->getArgOperand(1));
+        }
+    }
+}
+
+Value *materializeValueBefore(Value *value,
+                              Instruction *insertPoint,
+                              DominatorTree &DT,
+                              std::map<Instruction *, Instruction *> &cloneMap,
+                              SmallVectorImpl<Instruction *> *record = nullptr) {
+    auto *inst = dyn_cast<Instruction>(value);
+    if (inst == nullptr) {
+        return value;
+    }
+    auto mapped = cloneMap.find(inst);
+    if (mapped != cloneMap.end()) {
+        return mapped->second;
+    }
+    if (inst->getFunction() == insertPoint->getFunction() && DT.dominates(inst, insertPoint)) {
+        return inst;
+    }
+    Instruction *cloned = inst->clone();
+    cloneMap[inst] = cloned;
+    for (auto &operand : cloned->operands()) {
+        operand.set(materializeValueBefore(operand.get(), insertPoint, DT, cloneMap, record));
+    }
+    cloned->insertBefore(insertPoint);
+    if (record != nullptr) {
+        record->push_back(cloned);
+    }
+    return cloned;
+}
+
 Value *findDim3StorageFromPackedArg(Value *packedArg) {
     SmallVector<Value *, 8> worklist{packedArg};
     std::set<Value *> visited;
@@ -83,21 +143,17 @@ Value *findDim3StorageFromPackedArg(Value *packedArg) {
         cur = stripPointerProducer(cur);
 
         if (isDim3Alloca(cur)) {
-            return cur;
+            if (hasDim3Ctor(cur)) {
+                return cur;
+            }
+            enqueueMemcpySourcesForStorage(cur, worklist);
+            continue;
         }
 
         if (auto *LI = dyn_cast<LoadInst>(cur)) {
             Value *storage = stripPointerProducer(LI->getPointerOperand());
             worklist.push_back(storage);
-            for (User *user : storage->users()) {
-                auto *CI = dyn_cast<CallInst>(user);
-                if (!isLlvmMemcpyCall(CI) || CI->arg_size() < 2) {
-                    continue;
-                }
-                if (stripPointerProducer(CI->getArgOperand(0)) == storage) {
-                    worklist.push_back(CI->getArgOperand(1));
-                }
-            }
+            enqueueMemcpySourcesForStorage(storage, worklist);
             continue;
         }
 
@@ -807,6 +863,9 @@ bool TaskAnalyzerPass::analyzeThreadRequirement(Module &M) {
         }
         invokeInfo->gridDim.setDim3(dim3);
         invokeInfo->gridDim.retriveCtor();
+        if (invokeInfo->gridDim.getCtor() == nullptr) {
+            return false;
+        }
         invokeInfo->gridDim.retriveDim();
 
         // Find block dim ctor
@@ -816,6 +875,9 @@ bool TaskAnalyzerPass::analyzeThreadRequirement(Module &M) {
         }
         invokeInfo->blockDim.setDim3(dim3);
         invokeInfo->blockDim.retriveCtor();
+        if (invokeInfo->blockDim.getCtor() == nullptr) {
+            return false;
+        }
         invokeInfo->blockDim.retriveDim();
 
         SmallVector<Value *, 3> gridArgs = invokeInfo->gridDim.getArgs();
@@ -1003,6 +1065,10 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
                 mallocAsyncArgs[0] = BitCastInst::Create(Instruction::BitCast, mallocAsyncArgs[0], voidPtrTy, "", target->getNextNonDebugInstruction());
                 // dbgs() << " to " << *(mallocAsyncArgs[0]) << "\n";
             }
+            DT.recalculate(*(insertPoint->getFunction()));
+            for (auto &arg : mallocAsyncArgs) {
+                arg = materializeValueBefore(arg, insertPoint, DT, cloneMap, &mallocRelatedInstrList);
+            }
             CallInst *mallocAsync = CallInst::Create(hcMallocAsyncFunc, mallocAsyncArgs, "", insertPoint);
             malloc->replaceAllUsesWith(mallocAsync);
             memObj->setMalloc(mallocAsync);
@@ -1049,8 +1115,18 @@ bool TaskAnalyzerPass::postponeMemoryOperations(MemoryObj *memObj,
             }
             
             // dbgs() << "Before move: " << *instr << "\n";
-            // Set stream for `cudaMemcpyAsync`
+            // Set stream for hcMemcpyAsync.
             if (instr == H2DMemNode->call) {
+                DT.recalculate(*(insertPoint->getFunction()));
+                for (unsigned argIdx = 0; argIdx < H2DMemNode->call->arg_size(); ++argIdx) {
+                    H2DMemNode->call->setArgOperand(
+                        argIdx,
+                        materializeValueBefore(H2DMemNode->call->getArgOperand(argIdx),
+                                               insertPoint,
+                                               DT,
+                                               cloneMap,
+                                               &memcpyRelatedInstrList));
+                }
                 loadStream = loadStreamBefore(H2DMemNode->stream, insertPoint, M.getContext());
                 H2DMemNode->call->setArgOperand(4, loadStream);
                 H2DMemNode->call->moveBefore(insertPoint);
@@ -1217,36 +1293,14 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
         }
 
         DT.recalculate(*(insertPoint->getFunction()));
-        auto materializeOperand = [&](Value *operand) -> Value * {
-            auto *operandInst = dyn_cast<Instruction>(operand);
-            if (operandInst == nullptr) {
-                return operand;
-            }
-            auto mapped = cloneMap.find(operandInst);
-            if (mapped != cloneMap.end()) {
-                return mapped->second;
-            }
-            if (operandInst->getFunction() == insertPoint->getFunction() &&
-                DT.dominates(operandInst, insertPoint)) {
-                return operandInst;
-            }
-            Instruction *cloned = operandInst->clone();
-            cloneMap[operandInst] = cloned;
-            cloned->insertBefore(insertPoint);
-            for (auto &clonedOperand : cloned->operands()) {
-                if (auto *clonedOperandInst = dyn_cast<Instruction>(clonedOperand)) {
-                    auto clonedMapped = cloneMap.find(clonedOperandInst);
-                    if (clonedMapped != cloneMap.end()) {
-                        clonedOperand.set(clonedMapped->second);
-                    }
-                }
-            }
-            memcpyRelatedInstrList.push_back(cloned);
-            return cloned;
-        };
-
         for (unsigned argIdx = 0; argIdx < D2HMemNode->call->arg_size(); ++argIdx) {
-            D2HMemNode->call->setArgOperand(argIdx, materializeOperand(D2HMemNode->call->getArgOperand(argIdx)));
+            D2HMemNode->call->setArgOperand(
+                argIdx,
+                materializeValueBefore(D2HMemNode->call->getArgOperand(argIdx),
+                                       insertPoint,
+                                       DT,
+                                       cloneMap,
+                                       &memcpyRelatedInstrList));
         }
 
         loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
@@ -1284,12 +1338,7 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
     if (auto free = dyn_cast<CallInst>(memObj->getFree())) {
         SmallVector<Value *> freeAsyncArgs(free->arg_begin(), free->arg_end());
         for (auto &arg : freeAsyncArgs) {
-            if (auto *argInst = dyn_cast<Instruction>(arg)) {
-                auto mapped = cloneMap.find(argInst);
-                if (mapped != cloneMap.end()) {
-                    arg = mapped->second;
-                }
-            }
+            arg = materializeValueBefore(arg, insertPoint, DT, cloneMap, &freeRelatedInstrList);
         }
         loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
         freeAsyncArgs.push_back(loadStream);

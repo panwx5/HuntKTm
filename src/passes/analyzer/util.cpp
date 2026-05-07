@@ -171,16 +171,20 @@ void collectTargetRelatedRuntimeCalls(
 
 void Dim::retriveCtor() {
     assert(dim3 && "dim3 should not be null when retriving ctor");
+    ctor = nullptr;
     for (auto user: dim3->users()) {
         if (auto CI = dyn_cast<CallInst>(user)) {
-            auto name = getDemangledName(CI->getCalledFunction()->getName().str());
+            Function *called = CI->getCalledFunction();
+            if (called == nullptr) {
+                continue;
+            }
+            auto name = getDemangledName(called->getName().str());
             if (name == "dim3") {
                 ctor = CI;
                 return;
             }
         }
     }
-    assert(false && "Ctor is not found");
 }
 
 Value *Dim::getTotalSize() {
