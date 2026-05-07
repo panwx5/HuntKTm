@@ -4,6 +4,7 @@
 #include <fstream>
 #include <queue>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <llvm/Pass.h>
 #include <llvm/IR/Function.h>
@@ -12,7 +13,6 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/IR/LegacyPassManager.h>
-#include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Mangler.h>
 #include <llvm/IR/Argument.h>
@@ -20,11 +20,19 @@
 #include <llvm/IR/CFG.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
 #include "passes/scheduler/graph.h"
+#include "passes/common/runtime_symbols.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/ADT/ArrayRef.h"
 
 using namespace llvm;
 
 extern bool useAsyncMemcpy;
+
+static StructType *getOrCreateNamedStruct(LLVMContext &context, StringRef name) {
+    if (auto *structTy = StructType::getTypeByName(context, name))
+        return structTy;
+    return StructType::create(context, name);
+}
 
 namespace graph{
 
@@ -33,6 +41,7 @@ namespace graph{
         undone_pred = 0; 
         succ.clear(); 
         pred.clear();
+        setCategory(NodeCategory::Generic);
     }
 
     Node::~Node()
@@ -221,6 +230,16 @@ namespace graph{
         return res;
     }
 
+    void Node::setCategory(NodeCategory new_category)
+    {
+        category = new_category;
+    }
+
+    NodeCategory Node::getCategory() const
+    {
+        return category;
+    }
+
     void Node::SetStream(GlobalVariable * gv, Module & M)
     {
         //do nothing
@@ -296,7 +315,7 @@ namespace graph{
 
     GPUFuncNode::GPUFuncNode(CallInst * ci, Function * cf, bool gpu_f, bool graph_f):FuncNode(ci,cf,gpu_f,graph_f)
     {
-        //do nothing?
+        setCategory(NodeCategory::GPUFunc);
     }
 
     void GPUFuncNode::CollectBBs(Module & M)
@@ -349,7 +368,7 @@ namespace graph{
                             one_bb_split_flag = true;
                         }
                     }
-                    else if (Dim3_Inst->getCalledFunction()->getName().str().find("__cudaPushCallConfiguration") != std::string::npos) {
+                    else if (huntktm::isKernelLaunchPushConfigSymbol(Dim3_Inst->getCalledFunction()->getName().str())) {
                         addBB(direct_pred_bb);
                         one_bb_split_flag = true;
                         continue;
@@ -375,10 +394,10 @@ namespace graph{
         Instruction * PushCallConfig_Inst = nullptr;
 
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
-        //Locate the hipPushCallConfig inst, which is the first inst of its BB
+        // Locate the Metax host-side launch config that carries the stream.
         for(BasicBlock * bb : own_bbs)
         {
             for(auto inst = bb->begin(), inst_end = bb->end(); inst != inst_end; inst++)
@@ -390,7 +409,7 @@ namespace graph{
                     if(called_func == nullptr) continue;
                     else
                     {
-                        if(called_func->getName().str() == "__cudaPushCallConfiguration")
+                        if(huntktm::isKernelLaunchPushConfigSymbol(called_func->getName().str()))
                         {
                             //errs()<<"Find it\n";
                             PushCallConfig_Inst = call_inst;
@@ -409,7 +428,7 @@ namespace graph{
         IRBuilder<> builder(PushCallConfig_Inst);
         Value * stream_v = dyn_cast<Value>(stream);
         //errs()<<"Stream: "<<*stream_v<<"\n";
-        Value * cur_stream = builder.CreateLoad(cuStream_t_PtrT,stream_v,"");
+        Value * cur_stream = builder.CreateLoad(hcStream_t_PtrT,stream_v,"");
         if(cur_stream == nullptr)
         {
             errs()<<"Cannot create stream load inst\n";
@@ -425,17 +444,25 @@ namespace graph{
         Value * Int8_Stream_v = builder.CreateBitCast(cur_stream,int8PtrType,"");
         Int8_Stream_v = cur_stream;
         
-        //replace the stream arg in pushCallConfig_Inst
-        PushCallConfig_Inst->setOperand(5,Int8_Stream_v);
+        auto *PushCall = cast<CallInst>(PushCallConfig_Inst);
+        if (PushCall->arg_size() < 4) {
+            errs() << "Invalid __hcPushCallConfiguration signature when setting stream: "
+                   << *PushCall << "\n";
+            exit(1);
+        }
+
+        // __hcPushCallConfiguration(grid, block, shared_mem, stream)
+        PushCall->setArgOperand(3, Int8_Stream_v);
     }
 
     CPUFuncNode::CPUFuncNode(CallInst * ci, Function * cf, bool gpu_f, bool graph_f):FuncNode(ci,cf,gpu_f,graph_f)
     {
-        //do nothing?
+        setCategory(NodeCategory::CPUFunc);
     }
 
     MemcpyNode::MemcpyNode(CallInst * ci, Function * cf, bool gpu_f = false, bool graph_f = false):FuncNode(ci,cf,gpu_f,graph_f)
     {
+        setCategory(NodeCategory::Memcpy);
         //Init the input/output of memcpy node
         Value * input_arg = ci->getArgOperand(1);
         Value * output_arg = ci->getArgOperand(0);
@@ -710,8 +737,8 @@ namespace graph{
         //errs()<<"Set Stream for memcpy\n";
 
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         //TO.DO.:need to replace it with memcpyAsync()
         CallInst * call_inst = this->getCallInst();
@@ -727,7 +754,7 @@ namespace graph{
 
         IRBuilder<> builder(call_inst);
         Value * tmp_stream_v = dyn_cast<Value>(stream);
-        Value * stream_v = builder.CreateLoad(cuStream_t_PtrT,tmp_stream_v,"");
+        Value * stream_v = builder.CreateLoad(hcStream_t_PtrT,tmp_stream_v,"");
         if(stream_v == nullptr)
         {
             errs()<<"Cannot load stream for memcpy\n";
@@ -736,7 +763,7 @@ namespace graph{
         args.push_back(stream_v);
 
         //Anounce the MemcpyAsync()
-        args_type.push_back(cuStream_t_PtrT);
+        args_type.push_back(hcStream_t_PtrT);
         FunctionType * i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),args_type,false);
         FunctionType * MemcpyAsync_i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),args_type,false);
         
@@ -744,7 +771,7 @@ namespace graph{
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaMemcpyAsync")
+            if(huntktm::isCudaMemcpyAsyncLike(cur_func->getName().str()))
             {
                 MemcpyAsyncFunc = cur_func;
             }
@@ -753,10 +780,10 @@ namespace graph{
         
         if(!MemcpyAsyncFunc)
         {
-            MemcpyAsyncFunc = Function::Create(MemcpyAsync_i32_FuncType,Function::ExternalLinkage,"cudaMemcpyAsync",M);
+            MemcpyAsyncFunc = Function::Create(MemcpyAsync_i32_FuncType,Function::ExternalLinkage,"hcMemcpyAsync",M);
         }
 
-        Value * ret_v = builder.CreateCall(i32_FuncType,MemcpyAsyncFunc,makeArrayRef(args));
+        Value * ret_v = builder.CreateCall(i32_FuncType,MemcpyAsyncFunc,ArrayRef<Value *>(args));
         if(!ret_v)
         {
             errs()<<"Cannot create call of MemcpyAsyncFunc()\n";
@@ -771,6 +798,7 @@ namespace graph{
 
     PrefetchNode::PrefetchNode(CallInst * ci, Function * cf, bool gpu_f = false, bool graph_f = false):FuncNode(ci,cf,gpu_f,graph_f)
     {
+        setCategory(NodeCategory::Prefetch);
         Value * input_arg = nullptr;
         Value * output_arg = ci->getOperand(0);
 
@@ -880,15 +908,15 @@ namespace graph{
     void PrefetchNode::SetStream(GlobalVariable * stream, Module & M)
     {
         //get stream ptr Type
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
 
         Instruction * call_inst = this->getCallInst();
         //insert the load inst of stream
         IRBuilder<> builder(call_inst);
         Value * stream_v = dyn_cast<Value>(stream);
         //errs()<<"Stream: "<<*stream_v<<"\n";
-        Value * cur_stream = builder.CreateLoad(cuStream_t_PtrT,stream_v,"");
+        Value * cur_stream = builder.CreateLoad(hcStream_t_PtrT,stream_v,"");
         if(cur_stream == nullptr)
         {
             errs()<<"Cannot create stream load inst\n";
@@ -1060,15 +1088,15 @@ namespace graph{
         
 
         FuncNode * new_node;
-        if(dynamic_cast<GPUFuncNode*>(node))
+        if(node->getCategory() == NodeCategory::GPUFunc)
         {
             new_node = new GPUFuncNode(call_inst,called_func,true,true);
         }
-        else if(dynamic_cast<MemcpyNode*>(node))
+        else if(node->getCategory() == NodeCategory::Memcpy)
         {
             new_node = new MemcpyNode(call_inst,called_func,true,true);
         }
-        else if(dynamic_cast<PrefetchNode*>(node))
+        else if(node->getCategory() == NodeCategory::Prefetch)
         {
             new_node = new PrefetchNode(call_inst,called_func,true,true);
         }
@@ -1551,7 +1579,8 @@ namespace graph{
                 {
                     size_t stream_id = node_index % stream_num;
                     // Schedule all memcpy node to stream 0
-                    if (dynamic_cast<MemcpyNode *>(cur_node) || dynamic_cast<PrefetchNode *>(cur_node))
+                    if (cur_node->getCategory() == NodeCategory::Memcpy ||
+                        cur_node->getCategory() == NodeCategory::Prefetch)
                     {
                         stream_id = (cur_stream_id) % stream_num;
                     }
@@ -2101,26 +2130,18 @@ namespace graph{
         %72 = call i32 @cudaEventRecord(%struct.CUevent_st* %70, %struct.CUstream_st* %71)
         %48 = call i32 @cudaEventCreate(%struct.CUevent_st** %22)
         */
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        if(cuStream_t == nullptr)
-        {
-            cuStream_t = StructType::create(M.getContext(),"struct.CUstream_st");
-        }
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
         
-        auto cuEvent_t = StructType::getTypeByName(M.getContext(), "struct.CUevent_st");
-        if(cuEvent_t == nullptr)
-        {
-            cuEvent_t = StructType::create(M.getContext(),"struct.CUevent_st");
-        }
-        auto cuEvent_t_PtrT = PointerType::get(cuEvent_t,0);
-        auto cuEvent_t_PtrPtrT = PointerType::get(cuEvent_t_PtrT,0);
+        auto hcEvent_t = getOrCreateNamedStruct(M.getContext(), "struct.hcEvent_st");
+        auto hcEvent_t_PtrT = PointerType::get(hcEvent_t,0);
+        auto hcEvent_t_PtrPtrT = PointerType::get(hcEvent_t_PtrT,0);
         
         auto i32_type = Type::getInt32Ty(M.getContext());
 
-        std::vector<Type*> EventCreate_ArgTypes = {cuEvent_t_PtrPtrT};
-        std::vector<Type*> EventRecord_ArgTypes = {cuEvent_t_PtrT,cuStream_t_PtrT};
-        std::vector<Type*> StreamWaitEvent_ArgTypes = {cuStream_t_PtrT,cuEvent_t_PtrT,i32_type};
+        std::vector<Type*> EventCreate_ArgTypes = {hcEvent_t_PtrPtrT};
+        std::vector<Type*> EventRecord_ArgTypes = {hcEvent_t_PtrT,hcStream_t_PtrT};
+        std::vector<Type*> StreamWaitEvent_ArgTypes = {hcStream_t_PtrT,hcEvent_t_PtrT,i32_type};
 
         FunctionType * EventCreate_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),EventCreate_ArgTypes,false);
         FunctionType * EventRecord_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),EventRecord_ArgTypes,false);
@@ -2149,26 +2170,26 @@ namespace graph{
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaEventCreate")
+            if(huntktm::isCudaEventCreateLike(cur_func->getName().str()))
             {
                 EventCreateFunc = cur_func;
             }
-            else if(cur_func->getName().str() == "cudaEventRecord")
+            else if(huntktm::isCudaEventRecordLike(cur_func->getName().str()))
             {
                 EventRecordFunc = cur_func;
             }
-            else if(cur_func->getName().str() == "cudaStreamWaitEvent")
+            else if(huntktm::isCudaStreamWaitEventLike(cur_func->getName().str()))
             {
                 StreamWaitEventFunc = cur_func;
             }
         }
 
         if(!EventCreateFunc)
-            EventCreateFunc = Function::Create(EventCreate_FuncType,Function::ExternalLinkage,"cudaEventCreate",M);
+            EventCreateFunc = Function::Create(EventCreate_FuncType,Function::ExternalLinkage,"hcEventCreate",M);
         if(!EventRecordFunc)
-            EventRecordFunc = Function::Create(EventRecord_FuncType,Function::ExternalLinkage,"cudaEventRecord",M);
+            EventRecordFunc = Function::Create(EventRecord_FuncType,Function::ExternalLinkage,"hcEventRecord",M);
         if(!StreamWaitEventFunc)
-            StreamWaitEventFunc = Function::Create(StreamWaitEvent_FuncType,Function::ExternalLinkage,"cudaStreamWaitEvent",M);
+            StreamWaitEventFunc = Function::Create(StreamWaitEvent_FuncType,Function::ExternalLinkage,"hcStreamWaitEvent",M);
 
         //Create event in head_bb and map each of them to specific node-pair
         Instruction * head_end_inst = head_bb->getTerminator();
@@ -2177,7 +2198,7 @@ namespace graph{
 
         for(size_t i = 0; i < EEs.size(); i++)
         {
-            Value * event_value = builder.CreateAlloca(cuEvent_t_PtrT);
+            Value * event_value = builder.CreateAlloca(hcEvent_t_PtrT);
             if(!event_value)
             {
                 errs()<<"Cannot create a event variable\n";
@@ -2187,7 +2208,7 @@ namespace graph{
             m[event_value] = &EEs[i];
 
             std::vector<Value *> createEvent_args = {event_value};
-            Value * ret_v = builder.CreateCall(EventCreateFunc,makeArrayRef(createEvent_args));
+            Value * ret_v = builder.CreateCall(EventCreateFunc,ArrayRef<Value *>(createEvent_args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create eventCreate Func\n";
@@ -2216,7 +2237,7 @@ namespace graph{
             ret_v = nullptr;
             
             //Get the arg of eventRecord
-            ret_v = builder.CreateLoad(cuEvent_t_PtrT, event_value, "");
+            ret_v = builder.CreateLoad(hcEvent_t_PtrT, event_value, "");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load event value\n";
@@ -2224,7 +2245,7 @@ namespace graph{
             }
             args.push_back(ret_v);
             ret_v = nullptr;
-            ret_v = builder.CreateLoad(cuStream_t_PtrT, prev_stream_var, "");
+            ret_v = builder.CreateLoad(hcStream_t_PtrT, prev_stream_var, "");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load stream value\n";
@@ -2233,7 +2254,7 @@ namespace graph{
             args.push_back(ret_v);
             ret_v = nullptr;
 
-            ret_v = builder.CreateCall(EventRecordFunc,makeArrayRef(args));
+            ret_v = builder.CreateCall(EventRecordFunc,ArrayRef<Value *>(args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create call of eventRecord\n";
@@ -2245,7 +2266,7 @@ namespace graph{
 
             //Insert cudaStreamWaitEvent() before first_inst_Succ          NOTE: The stream here should be the one of succ
             builder.SetInsertPoint(first_inst_Succ);
-            ret_v = builder.CreateLoad(cuStream_t_PtrT,succ_stream_var,"");
+            ret_v = builder.CreateLoad(hcStream_t_PtrT,succ_stream_var,"");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load stream value\n";
@@ -2253,7 +2274,7 @@ namespace graph{
             }
             args.push_back(ret_v);
             ret_v = nullptr;
-            ret_v = builder.CreateLoad(cuEvent_t_PtrT,event_value,"");
+            ret_v = builder.CreateLoad(hcEvent_t_PtrT,event_value,"");
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot load event value\n";
@@ -2268,11 +2289,10 @@ namespace graph{
                 errs()<<"Cannot get constant value of gemm id\n";
                 exit(1);
             }
-            Value * argv_int = dynamic_cast<Value*>(constantInt_value);
-            args.push_back(argv_int);
+            args.push_back(constantInt_value);
             
 
-            ret_v = builder.CreateCall(StreamWaitEventFunc,makeArrayRef(args));
+            ret_v = builder.CreateCall(StreamWaitEventFunc,ArrayRef<Value *>(args));
             if(ret_v == nullptr)
             {
                 errs()<<"Cannot create call of StreamWaitEventFunc\n";

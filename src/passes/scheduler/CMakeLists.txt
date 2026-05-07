@@ -5,8 +5,8 @@ add_library(SchedulerPass MODULE
  )
 target_compile_features(SchedulerPass PRIVATE cxx_range_for cxx_auto_type)
 
-# SchedulerPass requires the support of RTTI
-set_target_properties(SchedulerPass PROPERTIES COMPILE_FLAGS "-frtti")
+set_target_properties(SchedulerPass PROPERTIES COMPILE_FLAGS "-fno-rtti")
+target_link_libraries(SchedulerPass PRIVATE ${LLVM_LIBRARIES})
 # target_compile_definitions(SchedulerPass PRIVATE MAX_STREAM_NUM=8)
 
 # # MemSchedulerPass use 4 streams by default

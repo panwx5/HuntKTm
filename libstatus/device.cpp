@@ -1,6 +1,13 @@
 #include "device.h"
 
 void GPUDevice::query() {
+#ifdef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
+    nvmlUtilization_t util{};
+    nvmlMemory_v2_t mem{};
+    utilizations.push_back(util);
+    memory_utilizations.push_back(mem);
+    sm_occupancies.push_back(0.0);
+#else
     nvmlUtilization_t util;
     nvmlMemory_v2_t mem;
     nvmlDeviceGetUtilizationRates(device, &util);
@@ -15,6 +22,7 @@ void GPUDevice::query() {
     // NVML_RT_CALL(nvmlGpmMetricsGet(&metricsGet));
     // sm_occupancies.push_back(metricsGet.metrics[NVML_GPM_METRIC_GRAPHICS_UTIL].value);
     // gpmSample1 = gpmSample2;
+#endif
 }
 
 double GPUDevice::get_sm_occupancy() {

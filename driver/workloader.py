@@ -105,32 +105,16 @@ def worker_main(q, active_jobs, jobs_processed, wid, experiment_start_time, jp_l
 
 
 def adjust_job_pressure(wid, jp_lock, jp_cond):
-    read_shm(wid) # XXX Making some multiprocessing assumptions here. This could fail.
-
-    cpu_running_jobs = active_jobs.value - (gpu_running_jobs + gpu_waiting_jobs)
-    if cpu_running_jobs > num_processes:
-        # This means the CPUs are overloaded
-        # Put the worker back in the pool.
-        print_flush('Worker {}: C > N. Going back to pool'.format(wid))
+    # Metax path: the scheduler already accounts for GPU-side pressure, so the
+    # workloader only needs to cap host-side fan-out.
+    if active_jobs.value > num_processes:
+        print_flush('Worker {}: host workers saturated, returning to pool'.format(wid))
         return 'WAIT'
-    elif gpu_waiting_jobs >= max_gpu_waiting_jobs:
-        # This means the GPU is overloaded, and we're already beyond our
-        # threshold queue depth.
-        # Put the worker back in the pool
-        print_flush('Worker {}: W >= K. Going back to pool'.format(wid))
-        return 'WAIT'
-    else:
-        assert gpu_waiting_jobs < max_gpu_waiting_jobs
-        assert cpu_running_jobs <= num_processes
-        # This means the CPUs are not overloaded, and we're under our
-        # queue depth threshold.
-        # Assign a new job to the worker
-        # Take a worker from the pool, and assign it a new job
-        print_flush('Worker {}: Adding a new worker from the pool and continuing'.format(wid))
-        jp_lock.acquire()
-        jp_cond.notify()
-        jp_lock.release()
-        return 'CONT'
+    print_flush('Worker {}: continuing without /dev/shm job-pressure gating'.format(wid))
+    jp_lock.acquire()
+    jp_cond.notify()
+    jp_lock.release()
+    return 'CONT'
 
 
 def do_work(q, active_jobs, jobs_processed, wid, experiment_start_time, jp_lock, jp_cond):
@@ -232,12 +216,7 @@ pool_workers = []
 experiment_start_time = time.time()
 
 if ENABLE_DYNAMIC_JOB_PRESSURE:
-    fp_bemps = open('/dev/shm/bemps', 'rb')
     num_pool_processes = num_processes
-    shm = None
-    gpu_running_jobs = 0
-    gpu_waiting_jobs = 0
-    init_shm(fp_bemps)
     for i in range(num_pool_processes):
         wid = i + num_processes
         p = multiprocessing.Process(target=pool_worker_main, args=(q,active_jobs,jobs_processed,wid,experiment_start_time,jp_lock,jp_cond,))
@@ -264,8 +243,6 @@ if ENABLE_DYNAMIC_JOB_PRESSURE:
     for w in pool_workers:
         w.join()
     print_flush('Main process: Joined all pool workers.')
-    shm.close()
-    fp_bemps.close()
 
 
 print_flush('Main process: Exiting normally.')

@@ -1,9 +1,9 @@
 #ifndef _SYSTEM_H_
 #define _SYSTEM_H_
 
+#include <fstream>
 #include <iostream>
 #include <vector>
-#include <nvml.h>
 
 #include "common.h"
 #include "device.h"

@@ -1,29 +1,35 @@
-all: compile link executable
+BACKEND ?= metax_stub
+HPCC_PATH ?= /opt/hpcc
+HTCC ?= $(HPCC_PATH)/htgpu_llvm/bin/htcc
+CXX ?= clang++
+CXXFLAGS ?= -O2 -std=c++17 -fPIC
+OBJS = device.o system.o profiler.o
 
-compile:
-	nvcc -Xcompiler -fPIC -x cu -rdc=true -c device.cpp -o device.o
-	nvcc -Xcompiler -fPIC -x cu -rdc=true -c system.cpp -o system.o
-	nvcc -Xcompiler -fPIC -x cu -rdc=true -c profiler.cpp -o profiler.o
+ifeq ($(BACKEND),metax_stub)
+BACKEND_DEFS = -DHUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
+BACKEND_LIBS = -pthread
+COMPILE = $(CXX) $(CXXFLAGS) $(BACKEND_DEFS)
+LINK = $(CXX) -shared
+else
+NVCC ?= nvcc
+BACKEND_LIBS = -lcudart -lnvidia-ml -lcublas -lcurand -ldcgm
+COMPILE = $(NVCC) -Xcompiler -fPIC -x cu -rdc=true
+LINK = $(NVCC) -Xcompiler -fPIC --shared
+endif
 
-link: compile
-	nvcc \
-	  -Xcompiler -fPIC --shared \
-	  device.o system.o profiler.o \
-	  -L/root/spack/opt/spack/linux-ubuntu22.04-zen2/clang-14.0.6/cuda-12.4.0-axu7qpl3bldv54ezkgo7hpw2loqheaot/lib64 \
-	  -lcudart -lnvidia-ml -lcublas -lcurand -ldcgm \
-	  -o libstatus.so
+all: libstatus.so
 
-executable: link
-	nvcc \
-	  example.cpp \
-	  -L. \
-	  -L/root/spack/opt/spack/linux-ubuntu22.04-zen2/clang-14.0.6/cuda-12.4.0-axu7qpl3bldv54ezkgo7hpw2loqheaot/lib64 \
-	  -lcudart -lnvidia-ml -lcublas -lcurand -lstatus -ldcgm \
-	  -o example 
+libstatus.so: $(OBJS)
+	$(LINK) $(OBJS) $(BACKEND_LIBS) -o $@
 
-executable_no_so:
-	nvcc \
-	  example.cpp device.cpp system.cpp profiler.cpp \
-	  -L/root/spack/opt/spack/linux-ubuntu22.04-zen2/clang-14.0.6/cuda-12.4.0-axu7qpl3bldv54ezkgo7hpw2loqheaot/lib64 \
-	  -lcudart -lnvidia-ml -lcublas -lcurand -ldcgm \
-	  -o example 
+device.o: device.cpp device.h common.h
+	$(COMPILE) -c $< -o $@
+
+system.o: system.cpp system.h device.h common.h
+	$(COMPILE) -c $< -o $@
+
+profiler.o: profiler.cpp profiler.h system.h common.h
+	$(COMPILE) -c $< -o $@
+
+clean:
+	rm -f $(OBJS) libstatus.so example

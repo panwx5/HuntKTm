@@ -31,6 +31,8 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <cmath>
+#include <hcr/hc_runtime_api.h>
 using namespace std;
 
 __global__ void gaussian_blur(int n, float *result, float * image, float *kernel, int rows,
@@ -213,7 +215,7 @@ inline void gaussian_kernel(float *kernel, int diameter, float sigma) {
     float sum_tmp = 0;
     for (int i = 0; i < diameter; i++) {
         for (int j = 0; j < diameter; j++) {
-            kernel[i * diameter + j] = exp(-0.5 * 
+            kernel[i * diameter + j] = std::exp(-0.5 * 
                 ((i - mean) * (i - mean) + (j - mean) * (j - mean)) / (sigma * sigma));
             sum_tmp += kernel[i * diameter + j];
         }
@@ -283,42 +285,41 @@ int main() {
 
     auto start = std::chrono::high_resolution_clock::now();
     // Device allocation
-    cudaMalloc(&device_image, sizeof(float) * N * N);
-    cudaMalloc(&device_image2, sizeof(float) * N * N);
-    cudaMalloc(&device_image3, sizeof(float) * N * N);
-    cudaMalloc(&device_image_unsharpen, sizeof(float) * N * N);
-    cudaMalloc(&device_mask_small, sizeof(float) * N * N);
-    cudaMalloc(&device_mask_large, sizeof(float) * N * N);
-    cudaMalloc(&device_mask_large_extend, sizeof(float) * N * N);
-    cudaMalloc(&device_blurred_small, sizeof(float) * N * N);
-    cudaMalloc(&device_blurred_large, sizeof(float) * N * N);
-    cudaMalloc(&device_blurred_unsharpen, sizeof(float) * N * N);
+    hcMalloc((void **)&device_image, sizeof(float) * N * N);
+    hcMalloc((void **)&device_image2, sizeof(float) * N * N);
+    hcMalloc((void **)&device_image3, sizeof(float) * N * N);
+    hcMalloc((void **)&device_image_unsharpen, sizeof(float) * N * N);
+    hcMalloc((void **)&device_mask_small, sizeof(float) * N * N);
+    hcMalloc((void **)&device_mask_large, sizeof(float) * N * N);
+    hcMalloc((void **)&device_mask_large_extend, sizeof(float) * N * N);
+    hcMalloc((void **)&device_blurred_small, sizeof(float) * N * N);
+    hcMalloc((void **)&device_blurred_large, sizeof(float) * N * N);
+    hcMalloc((void **)&device_blurred_unsharpen, sizeof(float) * N * N);
 
-    cudaMalloc(&device_kernel_small, sizeof(float) * kernel_small_diameter *
+    hcMalloc((void **)&device_kernel_small, sizeof(float) * kernel_small_diameter *
                                                 kernel_small_diameter);
-    cudaMalloc(&device_kernel_large, sizeof(float) * kernel_large_diameter *
+    hcMalloc((void **)&device_kernel_large, sizeof(float) * kernel_large_diameter *
                                                 kernel_large_diameter);
-    cudaMalloc(
-        &device_kernel_unsharpen,
+    hcMalloc((void **)&device_kernel_unsharpen,
         sizeof(float) * kernel_unsharpen_diameter * kernel_unsharpen_diameter);
-    cudaMalloc(&device_maximum, sizeof(float));
-    cudaMalloc(&device_minimum, sizeof(float));
+    hcMalloc((void **)&device_maximum, sizeof(float));
+    hcMalloc((void **)&device_minimum, sizeof(float));
 
     // Memory copy from host to device
-    cudaMemcpy(device_blurred_small, host_blurred_small, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_image, host_image, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_small, host_kernel_small, sizeof(float) * kernel_small_diameter * kernel_small_diameter, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_blurred_large, host_blurred_large, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_large, host_kernel_large, sizeof(float) * kernel_large_diameter * kernel_large_diameter, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_blurred_unsharpen, host_blurred_unsharpen, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_unsharpen, host_kernel_unsharpen, sizeof(float) * kernel_unsharpen_diameter * kernel_unsharpen_diameter, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_mask_small, host_mask_small, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_mask_large, host_mask_large, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_image_unsharpen, host_image_unsharpen, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_image2, host_image2, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_image3, host_image3, sizeof(float) * N * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_maximum, host_maximum, sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemcpy(device_minimum, host_minimum, sizeof(float), cudaMemcpyHostToDevice);
+    hcMemcpy(device_blurred_small, host_blurred_small, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_image, host_image, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_small, host_kernel_small, sizeof(float) * kernel_small_diameter * kernel_small_diameter, hcMemcpyHostToDevice);
+    hcMemcpy(device_blurred_large, host_blurred_large, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_large, host_kernel_large, sizeof(float) * kernel_large_diameter * kernel_large_diameter, hcMemcpyHostToDevice);
+    hcMemcpy(device_blurred_unsharpen, host_blurred_unsharpen, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_unsharpen, host_kernel_unsharpen, sizeof(float) * kernel_unsharpen_diameter * kernel_unsharpen_diameter, hcMemcpyHostToDevice);
+    hcMemcpy(device_mask_small, host_mask_small, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_mask_large, host_mask_large, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_image_unsharpen, host_image_unsharpen, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_image2, host_image2, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_image3, host_image3, sizeof(float) * N * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_maximum, host_maximum, sizeof(float), hcMemcpyHostToDevice);
+    hcMemcpy(device_minimum, host_minimum, sizeof(float), hcMemcpyHostToDevice);
 
     // Execution
     gaussian_blur<<<grid_size_2_1, block_size_2d_dim_1>>>(
@@ -335,26 +336,26 @@ int main() {
     combine<<<num_blocks, block_size_1d>>>(1, device_image3, device_image2, device_blurred_small, device_mask_small, N * N);
 
     // Memory copy from device to host
-    cudaMemcpy(host_image3, device_image3, sizeof(float) * N * N, cudaMemcpyDeviceToHost);
+    hcMemcpy(host_image3, device_image3, sizeof(float) * N * N, hcMemcpyDeviceToHost);
 
     // Free device memory
-    cudaFree(device_image);
-    cudaFree(device_image2);
-    cudaFree(device_image3);
-    cudaFree(device_image_unsharpen);
-    cudaFree(device_mask_small);
-    cudaFree(device_mask_large);
-    cudaFree(device_mask_large_extend);
-    cudaFree(device_blurred_small);
-    cudaFree(device_blurred_large);
-    cudaFree(device_blurred_unsharpen);
-    cudaFree(device_kernel_small);
-    cudaFree(device_kernel_large);
-    cudaFree(device_kernel_unsharpen);
-    cudaFree(device_maximum);
-    cudaFree(device_minimum);
+    hcFree(device_image);
+    hcFree(device_image2);
+    hcFree(device_image3);
+    hcFree(device_image_unsharpen);
+    hcFree(device_mask_small);
+    hcFree(device_mask_large);
+    hcFree(device_mask_large_extend);
+    hcFree(device_blurred_small);
+    hcFree(device_blurred_large);
+    hcFree(device_blurred_unsharpen);
+    hcFree(device_kernel_small);
+    hcFree(device_kernel_large);
+    hcFree(device_kernel_unsharpen);
+    hcFree(device_maximum);
+    hcFree(device_minimum);
 
-    cudaDeviceSynchronize();
+    hcDeviceSynchronize();
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     printf("b8 device execution time: %ld ms\n", duration.count());

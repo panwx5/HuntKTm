@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <hcr/hc_runtime_api.h>
 using namespace std;
 
 const int loop_num = 10;
@@ -90,15 +91,15 @@ int main() {
 
     auto start = std::chrono::high_resolution_clock::now();
     // Device allocation
-    cudaMalloc(&device_x, sizeof(float) * N);
-    cudaMalloc(&device_y, sizeof(float) * N);
-    cudaMalloc(&device_x1, sizeof(float) * N);
-    cudaMalloc(&device_y1, sizeof(float) * N);
-    cudaMalloc(&device_res, sizeof(float));
+    hcMalloc((void **)&device_x, sizeof(float) * N);
+    hcMalloc((void **)&device_y, sizeof(float) * N);
+    hcMalloc((void **)&device_x1, sizeof(float) * N);
+    hcMalloc((void **)&device_y1, sizeof(float) * N);
+    hcMalloc((void **)&device_res, sizeof(float));
 
     // Memory copy from host to device
-    cudaMemcpy(device_x, host_x, sizeof(float) * N, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_y, host_x, sizeof(float) * N, cudaMemcpyHostToDevice);
+    hcMemcpy(device_x, host_x, sizeof(float) * N, hcMemcpyHostToDevice);
+    hcMemcpy(device_y, host_x, sizeof(float) * N, hcMemcpyHostToDevice);
 
     // Execution
     square<<<num_blocks, block_size_1d>>>(1, device_x1, device_x, N);
@@ -106,16 +107,16 @@ int main() {
     reduce<<<num_blocks, block_size_1d>>>(1, device_res, device_x1, device_y1, N);
 
     // Memory copy from device to host
-    cudaMemcpy(host_res, device_res, sizeof(float), cudaMemcpyDeviceToHost);
+    hcMemcpy(host_res, device_res, sizeof(float), hcMemcpyDeviceToHost);
 
     // Free device memory
-    cudaFree(device_x);
-    cudaFree(device_y);
-    cudaFree(device_x1);
-    cudaFree(device_y1);
-    cudaFree(device_res);
+    hcFree(device_x);
+    hcFree(device_y);
+    hcFree(device_x1);
+    hcFree(device_y1);
+    hcFree(device_res);
 
-    cudaDeviceSynchronize();
+    hcDeviceSynchronize();
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     printf("b1 device execution time: %ld ms\n", duration.count());

@@ -8,15 +8,15 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/PassManager.h"
+#include "runtime/wrapper/wrapper.h"
 #include <string>
 #include <vector>
 #include <unordered_map>
 #include <stack>
+#include <set>
 #include <iostream>
 #include <fstream>
 #include <unordered_map>
-#include <cuda.h>
-#include <cuda_runtime.h>
 #include <llvm/Pass.h>
 #include <llvm/Passes/PassPlugin.h>
 #include <llvm/Passes/PassBuilder.h>
@@ -31,6 +31,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/PostDominators.h>
+#include "passes/common/runtime_symbols.h"
 
 using namespace llvm;
 
@@ -44,8 +45,8 @@ struct Dim {
     Value *dim3;
     SmallVector<Value *, 3> args;
 
-    Dim() {}
-    Dim(CallInst *instr): ctor(instr) {}
+    Dim(): ctor(nullptr), dim3(nullptr) {}
+    Dim(CallInst *instr): ctor(instr), dim3(nullptr) {}
 
     void setDim3(Value *val) {
         dim3 = val;
@@ -116,18 +117,18 @@ struct KernelInvoke {
     Dim gridDim;
     Dim blockDim;
     CallInst *invoke;
-    CallInst *cudaPush;
+    CallInst *launchPrepare;
     SmallVector<MemoryObj *> memoryObjs;
     GlobalVariable *stream;
     uint32_t numRegister;
     uint32_t numSharedMem;
 
     KernelInvoke() {}
-    KernelInvoke(CallInst *invoke, CallInst *cudaPush, GlobalVariable *stream=nullptr): 
-        invoke(invoke), cudaPush(cudaPush), stream(stream) {}
+    KernelInvoke(CallInst *invoke, CallInst *launchPrepare, GlobalVariable *stream=nullptr): 
+        invoke(invoke), launchPrepare(launchPrepare), stream(stream) {}
 
     CallInst *getInvoke() { return invoke; }
-    CallInst *getCudaPush() { return cudaPush; }
+    CallInst *getLaunchPrepare() { return launchPrepare; }
     void appendMemoryObj(MemoryObj *obj) { memoryObjs.push_back(obj); }
 };
 
@@ -171,7 +172,7 @@ struct StreamGraphNode {
 // If call is nullptr, it means that this node contains cudaMalloc/cudaFree only (depends on memcpyKind)
 struct StreamGraphMemNode : StreamGraphNode {
     MemoryObj *memoryObj;
-    enum cudaMemcpyKind memcpyKind;
+    int memcpyKind;
     enum MemNodeKind memNodeKind;
 
     StreamGraphMemNode(CallInst *memcpy, GlobalVariable *stream): 
@@ -181,7 +182,7 @@ struct StreamGraphMemNode : StreamGraphNode {
     void retriveMemoryObj(SmallVector<MemoryObj *> memObjList);
     void retriveMemcpyKind();
     void setMemoryObj(MemoryObj *obj) { memoryObj = obj; }
-    void setMemcpyKind(enum cudaMemcpyKind kind) { memcpyKind = kind; }
+    void setMemcpyKind(int kind) { memcpyKind = kind; }
     void setMemNodeKind(enum MemNodeKind kind) { memNodeKind = kind; }
 };
 
@@ -291,9 +292,9 @@ struct AnalysisResult {
     uint32_t numThreadsPerBlock;
     uint64_t memoryAlloc;
     SmallVector<CallInst *> kernelInvokes;
-    SmallVector<CallInst *> cudaCalls;
-    SmallVector<CallInst *> cudaStreamCreateCalls;
-    SmallVector<CallInst *> cudaEventCreateCalls;
+    SmallVector<CallInst *> runtimeCalls;
+    SmallVector<CallInst *> hcStreamCreateCalls;
+    SmallVector<CallInst *> hcEventCreateCalls;
     std::unordered_map<CallInst *, KernelInvoke *> kernelInvokeMap;
     std::unordered_map<CallInst *, SmallVector<CallInst *, 1>> mallocMap;
     std::unordered_map<CallInst *, SmallVector<Value *, 4>> threadSizeMap;
@@ -367,21 +368,21 @@ struct TaskAnalyzerPass: public ModulePass {
 
 private:
     AnalysisResult result;
-    FunctionCallee cudaPredictPeakMemory;
-    FunctionCallee cudaTaskSchedule;
-    FunctionCallee cudaTaskScheduleLazy;
-    FunctionCallee cudaLaunchKernelPrepare;
+    FunctionCallee hcPredictPeakMemory;
+    FunctionCallee hcTaskSchedule;
+    FunctionCallee hcTaskScheduleLazy;
+    FunctionCallee hcLaunchKernelPrepare;
     FunctionCallee fakeAddrLookup;
-    FunctionCallee cudaMallocFunc;
-    FunctionCallee cudaMallocAsyncFunc;
-    FunctionCallee cudaFreeAsyncFunc;
-    FunctionCallee cudaEventCreateFunc;
-    FunctionCallee cudaEventRecordFunc;
-    FunctionCallee cudaStreamWaitEventFunc;
-    FunctionCallee cudaMemPoolCreateFunc;
-    FunctionCallee cudaMemPoolSetAttributeFunc;
-    FunctionCallee cudaMemPoolMallocFunc;
-    FunctionCallee cudaStreamSetMemPoolFunc;
+    FunctionCallee hcMallocFunc;
+    FunctionCallee hcMallocAsyncFunc;
+    FunctionCallee hcFreeAsyncFunc;
+    FunctionCallee hcEventCreateFunc;
+    FunctionCallee hcEventRecordFunc;
+    FunctionCallee hcStreamWaitEventFunc;
+    FunctionCallee hcMemPoolCreateFunc;
+    FunctionCallee hcMemPoolSetAttributeFunc;
+    FunctionCallee hcMemPoolMallocFunc;
+    FunctionCallee hcStreamSetMemPoolFunc;
 
     DominatorTree DT;
     PostDominatorTree PDT;

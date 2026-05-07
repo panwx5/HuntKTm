@@ -3,11 +3,10 @@
 
 #include <chrono>
 #include <ctime>
+#include <cstring>
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <nvml.h>
-#include <dcgm_agent.h>
 
 #include "common.h"
 
@@ -21,6 +20,11 @@ private:
     std::vector<double> sm_occupancies; // contains samplings of utilizations (Memory)
 public:
     GPUDevice(int device_id) {
+#ifdef HUNTKTM_LIBSTATUS_BACKEND_METAX_STUB
+        device = device_id;
+        std::snprintf(name, device_name_length, "metax-device-%d", device_id);
+        std::cout << "Device " << device_id << "(" << device << ") : " << name << "\n";
+#else
         NVML_RT_CALL(nvmlDeviceGetHandleByIndex_v2(device_id, &device));
         NVML_RT_CALL(nvmlDeviceGetName(device, name, device_name_length));
 
@@ -34,6 +38,7 @@ public:
         // metricsGet.version = NVML_GPM_METRICS_GET_VERSION;
         // metricsGet.numMetrics = 1;
         std::cout << "Device " << device_id << "(" << device << ") : " << name << "\n";
+#endif
     }
     ~GPUDevice() {
         // NVML_RT_CALL(nvmlGpmSampleFree(gpmSample1));

@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <hcr/hc_runtime_api.h>
 using namespace std;
 
 #define NUM_THREADS_PER_BLOCK_2D 8
@@ -257,30 +258,30 @@ int main() {
 
     auto start = std::chrono::high_resolution_clock::now();
     // Device allocation
-    cudaMalloc(&device_x, sizeof(float) * x_len);
-    cudaMalloc(&device_x1, sizeof(float) * x1_len);
-    cudaMalloc(&device_x2, sizeof(float) * x2_len);
-    cudaMalloc(&device_y, sizeof(float) * x_len);
-    cudaMalloc(&device_y1, sizeof(float) * x1_len);
-    cudaMalloc(&device_y2, sizeof(float) * x2_len);
-    cudaMalloc(&device_kernel_1, sizeof(float) * k1_len);
-    cudaMalloc(&device_kernel_2, sizeof(float) * k2_len);
-    cudaMalloc(&device_kernel_3, sizeof(float) * k1_len);
-    cudaMalloc(&device_kernel_4, sizeof(float) * k2_len);
-    cudaMalloc(&device_z, sizeof(float) * z_len);
-    cudaMalloc(&device_dense_weights, sizeof(float) * z_len);
-    cudaMalloc(&device_res, sizeof(float));
-    cudaMalloc(&device_x11, sizeof(float) * pooled_len);
-    cudaMalloc(&device_y11, sizeof(float) * pooled_len);
+    hcMalloc((void **)&device_x, sizeof(float) * x_len);
+    hcMalloc((void **)&device_x1, sizeof(float) * x1_len);
+    hcMalloc((void **)&device_x2, sizeof(float) * x2_len);
+    hcMalloc((void **)&device_y, sizeof(float) * x_len);
+    hcMalloc((void **)&device_y1, sizeof(float) * x1_len);
+    hcMalloc((void **)&device_y2, sizeof(float) * x2_len);
+    hcMalloc((void **)&device_kernel_1, sizeof(float) * k1_len);
+    hcMalloc((void **)&device_kernel_2, sizeof(float) * k2_len);
+    hcMalloc((void **)&device_kernel_3, sizeof(float) * k1_len);
+    hcMalloc((void **)&device_kernel_4, sizeof(float) * k2_len);
+    hcMalloc((void **)&device_z, sizeof(float) * z_len);
+    hcMalloc((void **)&device_dense_weights, sizeof(float) * z_len);
+    hcMalloc((void **)&device_res, sizeof(float));
+    hcMalloc((void **)&device_x11, sizeof(float) * pooled_len);
+    hcMalloc((void **)&device_y11, sizeof(float) * pooled_len);
 
     // Memory copy from host to device
-    cudaMemcpy(device_kernel_1, host_kernel_1, sizeof(float) * k1_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_2, host_kernel_2, sizeof(float) * k2_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_3, host_kernel_3, sizeof(float) * k1_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_kernel_4, host_kernel_4, sizeof(float) * k2_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_dense_weights, host_dense_weights, sizeof(float) * z_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_x, host_x, sizeof(float) * x_len, cudaMemcpyHostToDevice);
-    cudaMemcpy(device_y, host_y, sizeof(float) * x_len, cudaMemcpyHostToDevice);
+    hcMemcpy(device_kernel_1, host_kernel_1, sizeof(float) * k1_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_2, host_kernel_2, sizeof(float) * k2_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_3, host_kernel_3, sizeof(float) * k1_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_kernel_4, host_kernel_4, sizeof(float) * k2_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_dense_weights, host_dense_weights, sizeof(float) * z_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_x, host_x, sizeof(float) * x_len, hcMemcpyHostToDevice);
+    hcMemcpy(device_y, host_y, sizeof(float) * x_len, hcMemcpyHostToDevice);
 
     // Execution
     conv2d<<<grid_size_2_1, block_size_2d_dim_1, K * K * kn1 * channels * sizeof(float)>>>(
@@ -303,26 +304,26 @@ int main() {
     dot_product<<<num_blocks, block_size_1d>>>(1, device_res, device_z, device_dense_weights, x2_len);
 
     // Memory copy from device to host
-    cudaMemcpy(host_res, device_res, sizeof(float), cudaMemcpyDeviceToHost);
+    hcMemcpy(host_res, device_res, sizeof(float), hcMemcpyDeviceToHost);
 
     // Free device memory
-    cudaFree(device_x);
-    cudaFree(device_x1);
-    cudaFree(device_x2);
-    cudaFree(device_y);
-    cudaFree(device_y1);
-    cudaFree(device_y2);
-    cudaFree(device_kernel_1);
-    cudaFree(device_kernel_2);
-    cudaFree(device_kernel_3);
-    cudaFree(device_kernel_4);
-    cudaFree(device_z);
-    cudaFree(device_dense_weights);
-    cudaFree(device_res);
-    cudaFree(device_x11);
-    cudaFree(device_y11);
+    hcFree(device_x);
+    hcFree(device_x1);
+    hcFree(device_x2);
+    hcFree(device_y);
+    hcFree(device_y1);
+    hcFree(device_y2);
+    hcFree(device_kernel_1);
+    hcFree(device_kernel_2);
+    hcFree(device_kernel_3);
+    hcFree(device_kernel_4);
+    hcFree(device_z);
+    hcFree(device_dense_weights);
+    hcFree(device_res);
+    hcFree(device_x11);
+    hcFree(device_y11);
 
-    cudaDeviceSynchronize();
+    hcDeviceSynchronize();
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     printf("b10 device execution time: %ld ms\n", duration.count());

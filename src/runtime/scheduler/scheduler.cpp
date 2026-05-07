@@ -132,7 +132,7 @@ void Scheduler::init_scheduler_status() {
 
     SCHEDULER_LOG("Initialized scheduler status");
 
-    CUDA_SAFE_CALL(cudaGetDeviceCount(&num_gpus));
+    CUDA_SAFE_CALL(hcGetDeviceCount(&num_gpus));
     if (num_gpus == 0) {
         SCHEDULER_LOG("No GPUs found\n");
         assert(false && "No GPUs found");
@@ -155,7 +155,7 @@ void Scheduler::init_scheduler_status() {
 void Scheduler::init_device_status() {
     for (int i = 0; i < num_gpus; i ++) {
         cudaDeviceProp prop;
-        CUDA_SAFE_CALL(cudaGetDeviceProperties(&prop, i));
+        CUDA_SAFE_CALL(hcGetDeviceProperties(&prop, i));
         device_status[i].num_free_streams = MAX_STREAMS_PER_GPU;
         device_status[i].num_running_tasks = 0;
         device_status[i].num_pending_tasks = 0;
@@ -174,9 +174,48 @@ void Scheduler::init_device_status() {
         device_status[i].used_thread = 0;
         device_status[i].num_SM = prop.multiProcessorCount;
         device_status[i].running_tasks.clear();
+        device_status[i].stream_owner.assign(MAX_STREAMS_PER_GPU, -1);
     }
 
     SCHEDULER_LOG("Initialized device status");
+}
+
+int Scheduler::reserve_stream_slots(int device_id, int num_stream, int task_id) {
+    if (num_stream <= 0) {
+        return 0;
+    }
+    auto &owners = device_status[device_id].stream_owner;
+    int run = 0;
+    int begin = -1;
+    for (int i = 0; i < static_cast<int>(owners.size()); ++i) {
+        if (owners[i] == -1) {
+            if (run == 0) {
+                begin = i;
+            }
+            run += 1;
+            if (run >= num_stream) {
+                for (int j = begin; j < begin + num_stream; ++j) {
+                    owners[j] = task_id;
+                }
+                return begin;
+            }
+        } else {
+            run = 0;
+            begin = -1;
+        }
+    }
+    return -1;
+}
+
+void Scheduler::release_stream_slots(int device_id, const ScheduleResult &result) {
+    if (result.stream_begin < 0 || result.num_stream <= 0) {
+        return;
+    }
+    auto &owners = device_status[device_id].stream_owner;
+    const int end = std::min(static_cast<int>(owners.size()), result.stream_begin + result.num_stream);
+    for (int i = result.stream_begin; i < end; ++i) {
+        owners[i] = -1;
+    }
 }
 
 void Scheduler::initialize() {
@@ -234,7 +273,7 @@ void Scheduler::print_status() {
 
     for (int i = 0; i < num_gpus; i++) {
         cudaDeviceProp prop;
-        cudaGetDeviceProperties(&prop, i);
+        hcGetDeviceProperties(&prop, i);
         fprintf(stderr, "GPU %d: %s\n", i, prop.name);
         fprintf(stderr, "  - Compute Capability: %d.%d\n", prop.major, prop.minor);
         fprintf(stderr, "  - Total Global Memory: %lu GBs\n", prop.totalGlobalMem / 1024 / 1024 / 1024);
@@ -276,7 +315,7 @@ int Scheduler::schedule_device(const TaskReq &req, int task_id) {
         device_id = -1;
         for (int i = 0; i < num_gpus; i ++) {
             SCHEDULER_LOG("Device %d free memory: %ld, required memory: %ld", i, device_status[i].free_memory, req.memory_alloc);
-            if (device_status[i].free_memory > req.memory_alloc && device_status[i].num_free_streams > req.num_stream) {
+            if (device_status[i].free_memory >= req.memory_alloc && device_status[i].num_free_streams >= req.num_stream) {
                 float avail_SM_in_reg = device_status[i].num_SM - 
                     (float)(device_status[i].used_reg + req.num_reg) / device_status[i].total_reg_per_SM;
                 float avail_SM_in_shmem = device_status[i].num_SM - 
@@ -349,10 +388,17 @@ void Scheduler::schedule_task() {
                         pending_tasks.push_back(k);
                     }
                     else {
-                        k->result.device_id = device_id;
+                        int stream_begin = reserve_stream_slots(device_id, k->req.num_stream, k->task_id);
+                        if (stream_begin < 0) {
+                            pending_tasks.push_back(k);
+                            cur_p = (cur_p + 1) % MAX_TASK_RUNNING;
+                            continue;
+                        }
+                        k->result = ScheduleResult(device_id, stream_begin, k->req.num_stream);
                         k->status = TASK_SCHEDULED;
-                        device_status[device_id].free_memory -= k->req.memory_alloc;
-                        device_status[device_id].num_free_streams -= k->req.num_stream;
+                        k->reserved_memory = k->req.memory_alloc;
+                        device_status[device_id].free_memory -= k->reserved_memory;
+                        device_status[device_id].num_free_streams -= k->result.num_stream;
                         device_status[device_id].used_reg += k->req.num_reg;
                         device_status[device_id].used_shmem += k->req.num_shmem;
                         device_status[device_id].used_thread += k->req.num_threads;
@@ -380,16 +426,17 @@ void Scheduler::schedule_task() {
                 else if (k->status == TASK_FINISHED) {
                     // Release used resources
                     int device_id = device_map[k->task_id];
-                    device_status[device_id].free_memory += k->req.memory_alloc;
-                    device_status[device_id].num_free_streams += k->req.num_stream;
+                    device_status[device_id].free_memory += k->reserved_memory;
+                    device_status[device_id].num_free_streams += k->result.num_stream;
                     device_status[device_id].used_reg -= k->req.num_reg;
                     device_status[device_id].used_shmem -= k->req.num_shmem;
                     device_status[device_id].used_thread -= k->req.num_threads;
                     device_status[device_id].num_running_tasks -= 1;
+                    release_stream_slots(device_id, k->result);
                     device_status[device_id].running_tasks.erase(std::remove(device_status[device_id].running_tasks.begin(), 
                         device_status[device_id].running_tasks.end(), k->task_id), device_status[device_id].running_tasks.end());
                     SCHEDULER_LOG("finished running task %d, freed memory %ld, device %d free memory: %ld", 
-                        k->task_id, k->req.memory_alloc, device_id, device_status[device_id].free_memory);
+                        k->task_id, k->reserved_memory, device_id, device_status[device_id].free_memory);
                     device_map.erase(k->task_id);
                 }
                 else {
@@ -409,10 +456,17 @@ void Scheduler::schedule_task() {
                     SCHEDULER_LOG("pending task %d cannot be scheduled due to memory restriction", k->task_id);
                     continue;
                 }
-                k->result.device_id = device_id;
+                int stream_begin = reserve_stream_slots(device_id, k->req.num_stream, k->task_id);
+                if (stream_begin < 0) {
+                    unscheduled_tasks.push_back(k);
+                    SCHEDULER_LOG("pending task %d cannot be scheduled due to stream restriction", k->task_id);
+                    continue;
+                }
+                k->result = ScheduleResult(device_id, stream_begin, k->req.num_stream);
                 k->status = TASK_SCHEDULED;
-                device_status[device_id].free_memory -= k->req.memory_alloc;
-                device_status[device_id].num_free_streams -= k->req.num_stream;
+                k->reserved_memory = k->req.memory_alloc;
+                device_status[device_id].free_memory -= k->reserved_memory;
+                device_status[device_id].num_free_streams -= k->result.num_stream;
                 device_status[device_id].used_reg += k->req.num_reg;
                 device_status[device_id].used_shmem += k->req.num_shmem;
                 device_status[device_id].used_thread += k->req.num_threads;

@@ -14,7 +14,6 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/IR/LegacyPassManager.h>
-#include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Mangler.h>
 #include <llvm/IR/Argument.h>
@@ -23,6 +22,14 @@
 using namespace llvm;
 
 namespace graph{
+    enum class NodeCategory {
+        Generic,
+        GPUFunc,
+        CPUFunc,
+        Memcpy,
+        Prefetch,
+    };
+
     class Node{
         private:
             std::vector<Node*> pred;
@@ -31,6 +38,7 @@ namespace graph{
             std::vector<Value*> input_value;
             std::vector<Value*> output_value;
             std::vector<BasicBlock*> bbs;
+            NodeCategory category;
         
         public:
             Node();
@@ -59,6 +67,8 @@ namespace graph{
             void addBB(BasicBlock*);
             void deleteBB(BasicBlock*);
             std::vector<BasicBlock*> getBBs();
+            void setCategory(NodeCategory);
+            NodeCategory getCategory() const;
             virtual void SetStream(GlobalVariable *, Module &);
     };
 

@@ -7,8 +7,6 @@
 #include <iostream>
 #include <fstream>
 #include <unordered_map>
-#include <cuda.h>
-#include <cuda_runtime.h>
 #include <llvm/Pass.h>
 #include <llvm/Passes/PassPlugin.h>
 #include <llvm/Passes/PassBuilder.h>
@@ -24,8 +22,8 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/Debug.h>
-#include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/ADT/StringRef.h>
+#include "passes/common/runtime_symbols.h"
 #include "passes/analyzer/analyzer.h"
 
 
@@ -64,18 +62,18 @@ public:
     // void insertCudaFinalize(Module &M);
 private:
     // wrapper functions
-    FunctionCallee cudaMallocWrapper;
-    FunctionCallee cudaMallocAsyncWrapper;
-    FunctionCallee cudaStreamCreateWrapper;
-    FunctionCallee cudaMemcpyWrapper;
-    FunctionCallee cudaMemcpyAsyncWrapper;
-    FunctionCallee cudaMemsetWrapper;
-    FunctionCallee cudaFreeWrapper;
-    FunctionCallee cudaFreeAsyncWrapper;
-    FunctionCallee cudaLaunchKernelWrapper;
-    FunctionCallee cudaEventCreateWrapper;
-    FunctionCallee cudaEventRecordWrapper;
-    FunctionCallee cudaStreamWaitEventWrapper;
+    FunctionCallee hcMallocWrapper;
+    FunctionCallee hcMallocAsyncWrapper;
+    FunctionCallee hcStreamCreateWrapper;
+    FunctionCallee hcMemcpyWrapper;
+    FunctionCallee hcMemcpyAsyncWrapper;
+    FunctionCallee hcMemsetWrapper;
+    FunctionCallee hcFreeWrapper;
+    FunctionCallee hcFreeAsyncWrapper;
+    FunctionCallee hcLaunchKernelWrapper;
+    FunctionCallee hcEventCreateWrapper;
+    FunctionCallee hcEventRecordWrapper;
+    FunctionCallee hcStreamWaitEventWrapper;
 };
 
 

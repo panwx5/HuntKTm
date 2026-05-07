@@ -45,10 +45,12 @@ public:
     void *get_real_addr(void *addr);
     void register_real_addr(void *real_addr, uint64_t size);
     void register_fake_addr(void *fake_addr, uint64_t size);
-    void register_cuda_operation(cudaOperands *op);
+    void register_hc_operation(hcOperands *op);
     void schedule_task(Task &new_task);
-    // cudaStream_t get_stream(int stream_id);
+    cudaStream_t allocate_runtime_stream();
+    cudaEvent_t allocate_runtime_event();
     cudaStream_t get_stream(cudaStream_t original_stream);
+    cudaEvent_t get_event(cudaEvent_t original_event);
     void execute_lazy_operations();
     int64_t cummulate_memory_usage();
     int64_t get_delta_allocated_memory();
@@ -75,17 +77,21 @@ public:
 
     // cudaStream_t *stream_pool;  // CUDA streams from different devices
     // std::map<cudaStream_t, cudaStream_t> stream_map;
+    std::map<cudaStream_t, cudaStream_t> stream_map;
+    std::map<cudaEvent_t, cudaEvent_t> event_map;
+    std::vector<cudaStream_t> runtime_streams;
+    size_t next_runtime_stream;
 
     // Eager runtime
     std::map<void *, uint64_t> addr_size_map;
 
     // Lazy runtime
     std::map<void *, uint64_t> fake_addr_size_map;
-    std::map<void *, std::vector<cudaOperands *>> fake_addr_op_map;
+    std::map<void *, std::vector<hcOperands *>> fake_addr_op_map;
     std::map<void *, void *> fake_addr_real_addr_map;       // fake_addr -> real_addr
     std::map<void *, void *> real_addr_fake_addr_map;       // real_addr -> fake_addr
-    std::vector<cudaOperands *> lazy_cuda_operations;
-    std::vector<cudaMallocOperands *> lazy_cudaMalloc_operations;
+    std::vector<hcOperands *> lazy_hc_operations;
+    std::vector<hcMallocOperands *> lazy_hcMalloc_operations;
 }; // class Runtime
 
 #endif // RUNTIME_INTERFACE_H

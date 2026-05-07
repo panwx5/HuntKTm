@@ -2,26 +2,37 @@
 #include <vector>
 #include <iostream>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 #include <llvm/Pass.h>
+#include <llvm/IR/PassManager.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Passes/PassBuilder.h>
+#include <llvm/Passes/PassPlugin.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/IR/LegacyPassManager.h>
-#include <llvm/Transforms/IPO/PassManagerBuilder.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Mangler.h>
 #include <llvm/IR/Argument.h>
 #include <llvm/IR/Constant.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include "passes/scheduler/graph.h"
+#include "passes/common/runtime_symbols.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/ADT/ArrayRef.h"
 
 using namespace llvm;
 using namespace graph;
+
+static StructType *getOrCreateNamedStruct(LLVMContext &context, StringRef name) {
+    if (auto *structTy = StructType::getTypeByName(context, name))
+        return structTy;
+    return StructType::create(context, name);
+}
 
 #ifndef MAX_STREAM_NUM
 #define MAX_STREAM_NUM 8
@@ -96,7 +107,7 @@ namespace{
         // Reorder basic blocks before building sequence graph
         for (auto &F : M) {
             std::set<BasicBlock *> visited;
-            for (auto &BB : F.getBasicBlockList()) {
+            for (auto &BB : F) {
                 if (visited.find(&BB) != visited.end()) {
                     continue;
                 }
@@ -119,10 +130,10 @@ namespace{
         //1. define stream_type
         //2. announce global stream object
         //3. use hipcreateStream() to init stream
-        auto cuStream_t = StructType::getTypeByName(M.getContext(), "struct.CUstream_st");
-        auto cuStream_t_PtrT = PointerType::get(cuStream_t,0);
-        auto cuStream_t_PtrPtrT = PointerType::get(cuStream_t_PtrT,0);
-        ConstantPointerNull * NULLPTR = ConstantPointerNull::get(cuStream_t_PtrT);
+        auto hcStream_t = getOrCreateNamedStruct(M.getContext(), "struct.hcStream_st");
+        auto hcStream_t_PtrT = PointerType::get(hcStream_t,0);
+        auto hcStream_t_PtrPtrT = PointerType::get(hcStream_t_PtrT,0);
+        ConstantPointerNull * NULLPTR = ConstantPointerNull::get(hcStream_t_PtrT);
 
         const size_t stream_num = numStreamOption;
         useAsyncMemcpy = asyncMemcpyOption;
@@ -130,7 +141,7 @@ namespace{
         GlobalVariable * stream_var_ptrs[stream_num];
         for(int i = 0; i < stream_num; i++)
         {
-            stream_var_ptrs[i] = new GlobalVariable(M,cuStream_t_PtrT,false,GlobalValue::CommonLinkage,0,"mzw_s"+std::to_string(i));
+            stream_var_ptrs[i] = new GlobalVariable(M,hcStream_t_PtrT,false,GlobalValue::CommonLinkage,0,"mzw_s"+std::to_string(i));
             stream_var_ptrs[i]->setAlignment(MaybeAlign(8));
             
             stream_var_ptrs[i]->setInitializer(NULLPTR);
@@ -138,21 +149,21 @@ namespace{
 
         //TO.DO.: use hipcreateStream() to init stream in main()                DONE
         //define hipStreamCreate()
-        std::vector<Type*> StreamCreate_Func_ArgT(1,cuStream_t_PtrPtrT);
+        std::vector<Type*> StreamCreate_Func_ArgT(1,hcStream_t_PtrPtrT);
         FunctionType * StreamCreate_i32_FuncType = FunctionType::get(Type::getInt32Ty(M.getContext()),StreamCreate_Func_ArgT,false);
         Function * CreateStreamFunc = nullptr;
 
         for(auto func = M.getFunctionList().begin(); func != M.getFunctionList().end(); func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaStreamCreate")
+            if(huntktm::isCudaStreamCreateLike(cur_func->getName().str()))
             {
                 CreateStreamFunc = cur_func;
             }
         }
 
         if(!CreateStreamFunc)
-            CreateStreamFunc = Function::Create(StreamCreate_i32_FuncType,Function::ExternalLinkage,"cudaStreamCreate",M);
+            CreateStreamFunc = Function::Create(StreamCreate_i32_FuncType,Function::ExternalLinkage,"hcStreamCreate",M);
         
         //Init the stream
         for(auto func = M.getFunctionList().begin(), func_end = M.getFunctionList().end(); 
@@ -178,7 +189,7 @@ namespace{
                         {
                             CallInst * call_inst = dyn_cast<CallInst>(inst);
                             Function * called_func = call_inst->getCalledFunction();
-                            if(called_func != nullptr && called_func->getName().str() == "cudaSetDevice")
+                            if(called_func != nullptr && huntktm::isCudaSetDeviceLike(called_func->getName().str()))
                             {
                                 flag = true;
                                 insert_point_inst = call_inst->getNextNode();
@@ -189,7 +200,7 @@ namespace{
                         {
                             InvokeInst * invoke_inst = dyn_cast<InvokeInst>(inst);
                             Function * invoked_func = invoke_inst->getCalledFunction();
-                            if(invoked_func != nullptr && invoked_func->getName().str() == "cudaSetDevice")
+                            if(invoked_func != nullptr && huntktm::isCudaSetDeviceLike(invoked_func->getName().str()))
                             {
                                 flag = true;
                                 BasicBlock * normal_succ_bb = invoke_inst->getNormalDest();
@@ -201,7 +212,7 @@ namespace{
 
                 if(insert_point_inst == nullptr)
                 {
-                    errs()<<"Cannot find cudaSetDevice\n";
+                    errs()<<"Cannot find hcSetDevice\n";
                     BasicBlock * first_bb = dyn_cast<BasicBlock>(cur_func->begin());
                     insert_point_inst = dyn_cast<Instruction>(first_bb->getFirstInsertionPt());
                 }
@@ -210,9 +221,9 @@ namespace{
                 {
                     Value * cur_stream_ptr = dyn_cast<Value>(stream_var_ptrs[i]);
                     std::vector<Value*> args = {cur_stream_ptr};
-                    if(!builder.CreateCall(StreamCreate_i32_FuncType,CreateStreamFunc,makeArrayRef(args)))
+                    if(!builder.CreateCall(StreamCreate_i32_FuncType,CreateStreamFunc,ArrayRef<Value *>(args)))
                     {
-                        errs()<<"Cannot create call of cudaStreamCreate()\n";
+                        errs()<<"Cannot create call of hcStreamCreate()\n";
                         exit(1);
                     }
                 }
@@ -227,14 +238,14 @@ namespace{
         for(auto func = M.getFunctionList().begin(), func_end = M.getFunctionList().end(); func != func_end; func++)
         {
             Function * cur_func = dyn_cast<Function>(func);
-            if(cur_func->getName().str() == "cudaDeviceSynchronize")
+            if(huntktm::isCudaDeviceSynchronizeLike(cur_func->getName().str()))
             {
                 DeviceSync_Func = cur_func;
             }
         }
         
         if(!DeviceSync_Func)
-            DeviceSync_Func = Function::Create(DeviceSync_i32_FuncType,Function::ExternalLinkage,"cudaDeviceSynchronize",M);
+            DeviceSync_Func = Function::Create(DeviceSync_i32_FuncType,Function::ExternalLinkage,"hcDeviceSynchronize",M);
 
         //In order to construct the ddg of each function(CPU function, GPU kernel and Memcpy)
         //First we need to identify them
@@ -385,7 +396,7 @@ namespace{
                             Node * prev_node = SG->get_last_Node();
                             SG->Insert(node,prev_node);
                         }
-                        else if(called_func_name == "cudaMemcpy")
+                        else if(huntktm::isCudaMemcpyLike(called_func_name))
                         {
                             //This is memcpy
                             Function * memcpy_func = dyn_cast<Function>(call_inst->getCalledFunction());
@@ -399,7 +410,7 @@ namespace{
                             Node * prev_node = SG->get_last_Node();
                             SG->Insert(node,prev_node);
                         }
-                        else if(called_func_name == "cudaMemPrefetchAsync")
+                        else if(huntktm::isCudaMemPrefetchAsyncLike(called_func_name))
                         {
                             Function * prefetch_func = dyn_cast<Function>(call_inst->getCalledFunction());
                             PrefetchNode * node = new PrefetchNode(call_inst, prefetch_func, false, false);
@@ -453,7 +464,7 @@ namespace{
 
             
             //errs()<<"Begin to change order of func call\n";
-            BasicBlock * first_bb = dyn_cast<BasicBlock>(func->getBasicBlockList().begin());
+                    BasicBlock * first_bb = &func->getEntryBlock();
             BasicBlock * tail_bb = get_serial_last_bb(caller_func);
             Node * EntryNode = dag->get_EntryNode();
             // Stream_G->FuncCall_Reorder(first_bb,tail_bb,EntryNode);                 //QUES.: Is this really helpful?
@@ -608,7 +619,7 @@ namespace{
                         if (CI->getCalledFunction() == nullptr) {
                             continue;
                         }
-                        if (CI->getCalledFunction()->getName().contains("__cudaPushCallConfiguration")) {
+                        if (huntktm::isKernelLaunchConfigSymbol(CI->getCalledFunction()->getName().str())) {
                             Instruction *nextInst = CI->getNextNonDebugInstruction();
                             int idx = 0;
                             // Skip llvm intrinsic calls and find the next kernel invoke
@@ -664,7 +675,7 @@ namespace{
                 {
                     IRBuilder<> builder(cur_inst);
                     std::vector<Value*> args = {};
-                    Value * ret_v = builder.CreateCall(DeviceSync_Func,makeArrayRef(args));
+                    Value * ret_v = builder.CreateCall(DeviceSync_Func,ArrayRef<Value *>(args));
                     if(!ret_v)
                     {
                         errs()<<"Cannot create DeviceSynchronize func call inst\n";
@@ -682,10 +693,34 @@ char Scheduler::ID = 0;
 static RegisterPass<Scheduler> X("SchedulerPass", "A Pass to shedule GPU kernels to multiple streams",
                                 false, false);
 
-static void registerSchedulerPass(const PassManagerBuilder &,
-                         legacy::PassManagerBase &PM) {
-    PM.add(new Scheduler());
-}
+namespace {
 
-static RegisterStandardPasses Y(
-    PassManagerBuilder::EP_OptimizerLast, registerSchedulerPass);
+class SchedulerPluginPass : public PassInfoMixin<SchedulerPluginPass> {
+public:
+    PreservedAnalyses run(Module &M, ModuleAnalysisManager &) {
+        Scheduler scheduler;
+        const bool changed = scheduler.runOnModule(M);
+        return changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+    }
+};
+
+} // namespace
+
+extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
+    return {
+        LLVM_PLUGIN_API_VERSION,
+        "SchedulerPass",
+        LLVM_VERSION_STRING,
+        [](PassBuilder &PB) {
+            PB.registerPipelineParsingCallback(
+                [](StringRef Name, ModulePassManager &MPM,
+                   ArrayRef<PassBuilder::PipelineElement>) {
+                    if (Name == "SchedulerPass") {
+                        MPM.addPass(SchedulerPluginPass());
+                        return true;
+                    }
+                    return false;
+                });
+        }
+    };
+}

@@ -8,12 +8,15 @@
 #include <pthread.h>
 #include <sys/types.h>
 #include <semaphore.h>
-#include <cuda.h>
-#include <cuda_runtime.h>
+#include <hcr/hc_runtime_api.h>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <chrono>
+
+#ifndef HUNTKTM_DISABLE_ASYNC_MEMPOOL
+#define HUNTKTM_DISABLE_ASYNC_MEMPOOL 1
+#endif
 
 #define COMM_FILE "/schedulercomm"
 #define MAX_TASK_RUNNING 256
@@ -24,12 +27,26 @@
 
 #define CUDA_SAFE_CALL(x)                                                       \
 do {                                                                            \
-    cudaError_t err = x;                                                        \
-    if (err != cudaSuccess) {                                                   \
-        fprintf(stderr, "CUDA error %s: %s", #x, cudaGetErrorString(err));      \
+    hcError_t err = x;                                                          \
+    if (err != hcSuccess) {                                                     \
+        fprintf(stderr, "HC error %s: %s", #x, hcGetErrorString(err));          \
         exit(1);                                                                \
     }                                                                           \
 } while (0)
+
+using hcStreamHandle = hcStream_t;
+using hcEventHandle = hcEvent_t;
+using hcMemcpyDirection = hcMemcpyKind;
+using hcDeviceProps = hcDeviceProp_t;
+using hcMemPoolHandle = hcMemPool_t;
+using hcMemPoolConfig = hcMemPoolProps;
+
+using cudaStream_t = hcStreamHandle;
+using cudaEvent_t = hcEventHandle;
+using cudaMemcpyKind = hcMemcpyDirection;
+using cudaDeviceProp = hcDeviceProps;
+using cudaMemPool_t = hcMemPoolHandle;
+using cudaMemPoolProps = hcMemPoolConfig;
 
 // Task resource requirement
 struct TaskReq {
@@ -51,11 +68,12 @@ struct TaskReq {
 // Task scheduling result returned from scheduler
 struct ScheduleResult {
     int device_id;
-    int stream_id;
+    int stream_begin;
+    int num_stream;
 
-    ScheduleResult() {}
-    ScheduleResult(int device_id, int stream_id):
-        device_id(device_id), stream_id(stream_id) {}
+    ScheduleResult(): device_id(-1), stream_begin(-1), num_stream(0) {}
+    ScheduleResult(int device_id, int stream_begin, int num_stream):
+        device_id(device_id), stream_begin(stream_begin), num_stream(num_stream) {}
 };
 
 enum TaskStatus {
@@ -71,16 +89,20 @@ struct Task {
     int task_id;
     int start_time;
     int end_time;
+    pid_t pid;
     pthread_mutex_t cond_lock;          // lock for condition variable
     pthread_cond_t cond;                // conditional variable to synchronize task scheduling
     sem_t sem;                          // semaphore to synchronize task execution
     TaskStatus status;
     TaskReq req;
+    int64_t reserved_memory;
+    int64_t actual_memory;
     cudaStream_t original_stream;
     ScheduleResult result;
 
     Task(TaskStatus status, pthread_mutexattr_t *mutex_attr=nullptr, 
-            pthread_condattr_t *cond_attr=nullptr): status(status) {
+            pthread_condattr_t *cond_attr=nullptr): pid(0), status(status), reserved_memory(0),
+            actual_memory(0) {
         pthread_mutex_init(&cond_lock, mutex_attr);
         pthread_cond_init(&cond, cond_attr);
         sem_init(&sem, 1, 0);
@@ -88,7 +110,8 @@ struct Task {
     Task(uint32_t num_thread, uint32_t num_reg, uint32_t num_shmem, int64_t memory, TaskStatus status, 
             int num_stream=1, cudaStream_t stream=nullptr, pthread_mutexattr_t *mutex_attr=nullptr, 
             pthread_condattr_t *cond_attr=nullptr): 
-        req(num_thread, num_reg, num_shmem, memory, num_stream), status(status), original_stream(stream) {
+        pid(0), req(num_thread, num_reg, num_shmem, memory, num_stream), status(status),
+        reserved_memory(memory), actual_memory(0), original_stream(stream) {
         pthread_mutex_init(&cond_lock, mutex_attr);
         pthread_cond_init(&cond, cond_attr);
         sem_init(&sem, 1, 0);
@@ -101,8 +124,11 @@ struct Task {
         sem_init(&sem, 1, 0);
         pthread_mutex_init(&cond_lock, NULL);
         pthread_cond_init(&cond, NULL);
+        pid = other.pid;
         status = other.status;
         req = other.req;
+        reserved_memory = other.reserved_memory;
+        actual_memory = other.actual_memory;
         original_stream = other.original_stream;
         result = other.result;
     }
@@ -132,29 +158,28 @@ struct comm_t {
     pthread_mutexattr_t mutex_attr;
 };
 
-enum cudaOperandKind {
-    cudaMallocOp,
-    // cudaMallocHostOp,
-    cudaMemcpyOp,
-    cudaMemsetOp,
-    cudaFreeOp
+enum hcOperandKind {
+    hcMallocOp,
+    hcMemcpyOp,
+    hcMemsetOp,
+    hcFreeOp
 };
 
-struct cudaOperands {
-    cudaOperandKind opKind;
+struct hcOperands {
+    hcOperandKind opKind;
 
-    cudaOperands(cudaOperandKind kind): opKind(kind) {}
-    virtual ~cudaOperands() {}
+    hcOperands(hcOperandKind kind): opKind(kind) {}
+    virtual ~hcOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) = 0;
 };
 
-struct cudaMallocOperands: public cudaOperands {
+struct hcMallocOperands: public hcOperands {
     void *dev_ptr;
     size_t size;
 
-    cudaMallocOperands(): cudaOperands(cudaMallocOp) {}
-    cudaMallocOperands(void *dev_ptr, size_t size): cudaOperands(cudaMallocOp), dev_ptr(dev_ptr), size(size) {}
-    ~cudaMallocOperands() {}
+    hcMallocOperands(): hcOperands(hcMallocOp) {}
+    hcMallocOperands(void *dev_ptr, size_t size): hcOperands(hcMallocOp), dev_ptr(dev_ptr), size(size) {}
+    ~hcMallocOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dev_ptr == fake_addr) {
             dev_ptr = ptr;
@@ -162,16 +187,16 @@ struct cudaMallocOperands: public cudaOperands {
     }
 };
 
-struct cudaMemcpyOperands: public cudaOperands {
+struct hcMemcpyOperands: public hcOperands {
     void *dst;
     void *src;
     size_t size;
-    enum cudaMemcpyKind kind;
+    cudaMemcpyKind kind;
 
-    cudaMemcpyOperands(): cudaOperands(cudaMemcpyOp) {}
-    cudaMemcpyOperands(void *dst, void *src, size_t size, enum cudaMemcpyKind kind): 
-        cudaOperands(cudaMemcpyOp), dst(dst), src(src), size(size), kind(kind) {}
-    ~cudaMemcpyOperands() {}
+    hcMemcpyOperands(): hcOperands(hcMemcpyOp) {}
+    hcMemcpyOperands(void *dst, void *src, size_t size, cudaMemcpyKind kind): 
+        hcOperands(hcMemcpyOp), dst(dst), src(src), size(size), kind(kind) {}
+    ~hcMemcpyOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if ((kind == cudaMemcpyHostToDevice || kind == cudaMemcpyDeviceToDevice) && dst == fake_addr) {
             dst = ptr;
@@ -182,15 +207,15 @@ struct cudaMemcpyOperands: public cudaOperands {
     }
 };
 
-struct cudaMemsetOperands: public cudaOperands {
+struct hcMemsetOperands: public hcOperands {
     void *dst;
     int value;
     size_t size;
 
-    cudaMemsetOperands(): cudaOperands(cudaMemsetOp) {}
-    cudaMemsetOperands(void *dst, int value, size_t size): 
-        cudaOperands(cudaMemsetOp), dst(dst), value(value), size(size) {}
-    ~cudaMemsetOperands() {}
+    hcMemsetOperands(): hcOperands(hcMemsetOp) {}
+    hcMemsetOperands(void *dst, int value, size_t size): 
+        hcOperands(hcMemsetOp), dst(dst), value(value), size(size) {}
+    ~hcMemsetOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dst == fake_addr) {
             dst = ptr;
@@ -198,12 +223,12 @@ struct cudaMemsetOperands: public cudaOperands {
     }
 };
 
-struct cudaFreeOperands: public cudaOperands {
+struct hcFreeOperands: public hcOperands {
     void *dev_ptr;
 
-    cudaFreeOperands(): cudaOperands(cudaFreeOp) {}
-    cudaFreeOperands(void *dev_ptr): cudaOperands(cudaFreeOp), dev_ptr(dev_ptr) {}
-    ~cudaFreeOperands() {}
+    hcFreeOperands(): hcOperands(hcFreeOp) {}
+    hcFreeOperands(void *dev_ptr): hcOperands(hcFreeOp), dev_ptr(dev_ptr) {}
+    ~hcFreeOperands() {}
     virtual void update_fake_ptr(void *ptr, void *fake_addr) {
         if (dev_ptr == fake_addr) {
             dev_ptr = ptr;

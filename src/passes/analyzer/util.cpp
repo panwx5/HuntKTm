@@ -5,12 +5,14 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Type.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <queue>
 #include <set>
 #include <map>
 #include <string>
+#include <unordered_map>
 
 /***********************************************************************************
  *                                       Util
@@ -27,18 +29,162 @@ std::string getDemangledName(std::string mangledName) {
     return IPD.finishDemangle(nullptr, nullptr);
 }
 
+namespace {
+
+Value *stripAddressTrace(Value *V) {
+    while (true) {
+        if (auto *BC = dyn_cast<BitCastInst>(V)) {
+            V = BC->getOperand(0);
+        }
+        else if (auto *ASC = dyn_cast<AddrSpaceCastInst>(V)) {
+            V = ASC->getOperand(0);
+        }
+        else if (auto *GEP = dyn_cast<GetElementPtrInst>(V)) {
+            V = GEP->getPointerOperand();
+        }
+        else {
+            return V;
+        }
+    }
+}
+
+void appendUniqueInstruction(SmallVectorImpl<Instruction *> &list, Instruction *I) {
+    if (I == nullptr) {
+        return;
+    }
+    for (Instruction *existing : list) {
+        if (existing == I) {
+            return;
+        }
+    }
+    list.push_back(I);
+}
+
+bool argumentReferencesTarget(Value *candidate, Value *target, SmallVectorImpl<Instruction *> &trace) {
+    SmallVector<Value *, 8> worklist{candidate};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *cur = worklist.pop_back_val();
+        if (cur == nullptr || !visited.insert(cur).second) {
+            continue;
+        }
+        cur = stripAddressTrace(cur);
+        if (cur == target) {
+            return true;
+        }
+        if (auto *LI = dyn_cast<LoadInst>(cur)) {
+            Value *ptr = stripAddressTrace(LI->getPointerOperand());
+            if (ptr == target) {
+                appendUniqueInstruction(trace, LI);
+                return true;
+            }
+            worklist.push_back(ptr);
+            continue;
+        }
+        if (auto *PHI = dyn_cast<PHINode>(cur)) {
+            for (Value *incoming : PHI->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *Sel = dyn_cast<SelectInst>(cur)) {
+            worklist.push_back(Sel->getTrueValue());
+            worklist.push_back(Sel->getFalseValue());
+            continue;
+        }
+        if (auto *I = dyn_cast<Instruction>(cur)) {
+            for (Value *operand : I->operands()) {
+                worklist.push_back(operand);
+            }
+        }
+    }
+    return false;
+}
+
+void collectTargetRelatedRuntimeCalls(
+    Value *target,
+    SmallVectorImpl<CallInst *> &calls,
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> &relatedMap) {
+    Function *owner = nullptr;
+    if (auto *AI = dyn_cast<AllocaInst>(target)) {
+        owner = AI->getFunction();
+    }
+    SmallPtrSet<CallInst *, 32> seen;
+    auto tryRecordCall = [&](CallInst *CI) {
+        if (CI == nullptr || !seen.insert(CI).second) {
+            return;
+        }
+        Function *called = CI->getCalledFunction();
+        if (called == nullptr) {
+            return;
+        }
+        auto name = getDemangledName(called->getName().str());
+        const bool isFreeLike = huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name);
+        const bool isMemcpyLike = huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name);
+        if (!isFreeLike && !isMemcpyLike) {
+            return;
+        }
+        SmallVector<Instruction *> related;
+        bool matched = false;
+        if (CI->arg_size() >= 1) {
+            matched |= argumentReferencesTarget(CI->getArgOperand(0), target, related);
+        }
+        if (isMemcpyLike && CI->arg_size() >= 2) {
+            matched |= argumentReferencesTarget(CI->getArgOperand(1), target, related);
+        }
+        if (matched) {
+            appendUniqueInstruction(related, CI);
+            calls.push_back(CI);
+            relatedMap[CI] = related;
+        }
+    };
+
+    if (owner != nullptr) {
+        for (Instruction &I : instructions(owner)) {
+            tryRecordCall(dyn_cast<CallInst>(&I));
+        }
+        return;
+    }
+
+    SmallVector<Value *, 16> worklist{target};
+    SmallPtrSet<Value *, 32> visited;
+    while (!worklist.empty()) {
+        Value *cur = worklist.pop_back_val();
+        if (cur == nullptr || !visited.insert(cur).second) {
+            continue;
+        }
+        for (User *user : cur->users()) {
+            if (auto *CI = dyn_cast<CallInst>(user)) {
+                tryRecordCall(CI);
+                continue;
+            }
+            if (auto *I = dyn_cast<Instruction>(user)) {
+                if (isa<BitCastInst>(I) || isa<AddrSpaceCastInst>(I) || isa<GetElementPtrInst>(I) ||
+                    isa<LoadInst>(I) || isa<SelectInst>(I) || isa<PHINode>(I)) {
+                    worklist.push_back(I);
+                }
+            }
+        }
+    }
+}
+} // namespace
+
 void Dim::retriveCtor() {
     assert(dim3 && "dim3 should not be null when retriving ctor");
+    ctor = nullptr;
     for (auto user: dim3->users()) {
         if (auto CI = dyn_cast<CallInst>(user)) {
-            auto name = getDemangledName(CI->getCalledFunction()->getName().str());
+            Function *called = CI->getCalledFunction();
+            if (called == nullptr) {
+                continue;
+            }
+            auto name = getDemangledName(called->getName().str());
             if (name == "dim3") {
                 ctor = CI;
                 return;
             }
         }
     }
-    assert(false && "Ctor is not found");
 }
 
 Value *Dim::getTotalSize() {
@@ -91,22 +237,21 @@ void MemoryObj::retriveSize() {
     Function *Callee = malloc->getCalledFunction();
     auto name = getDemangledName(Callee->getName().str());
 
-    if (name != "cudaMalloc" && name != "cudaMallocAsync") {
+    if (!huntktm::isCudaMallocLike(name) && !huntktm::isCudaMallocAsyncLike(name)) {
         assert(false && "malloc instruction is not found");
     }
 
     // Direct cudaMalloc call
-    if (malloc->arg_size() == 2 || name == "cudaMallocAsync") {
+    if (malloc->arg_size() == 2 || huntktm::isCudaMallocAsyncLike(name)) {
         size = malloc->getArgOperand(1);
         return;
     }
     // cudaMalloc Wrapper function
     else {
-        for (inst_iterator I = inst_begin(Callee), E = inst_end(Callee); I != E;
-            ++I) {
-            if (auto CI = dyn_cast<CallInst>(&*I)) {
+        for (Instruction &Inst : instructions(Callee)) {
+            if (auto CI = dyn_cast<CallInst>(&Inst)) {
                 auto n = getDemangledName(CI->getCalledFunction()->getName().str());
-                if (n == "cudaMalloc" || n == "cudaMallocAsync") {
+                if (huntktm::isCudaMallocLike(n) || huntktm::isCudaMallocAsyncLike(n)) {
                     size = CI->getArgOperand(1);
                     return;
                 }
@@ -140,25 +285,15 @@ void MemoryObj::retriveTarget() {
 
 void MemoryObj::retriveFree() {
     assert(malloc && target && "Malloc should not be empty when retriving free");
-    Value *ans = target;
-    for (auto user : target->users()) {
-        if (auto bitcast = dyn_cast<BitCastInst>(user)) {
-            for (auto bitcast_user : bitcast->users()) {
-                if (auto load = dyn_cast<LoadInst>(bitcast_user)) {
-                    for (auto load_user : load->users()) {
-                        if (auto call = dyn_cast<CallInst>(load_user)) {
-                            auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (name == "cudaFree" || name == "cudaFreeAsync") {
-                                free = call;
-                                freeRelatedInstrList.push_back(bitcast);
-                                freeRelatedInstrList.push_back(load);
-                                freeRelatedInstrList.push_back(call);
-                                return;
-                            }
-                        }
-                    }
-                }
-            }
+    SmallVector<CallInst *> relatedCalls;
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
+    collectTargetRelatedRuntimeCalls(target, relatedCalls, relatedMap);
+    for (auto *call : relatedCalls) {
+        auto name = getDemangledName(call->getCalledFunction()->getName().str());
+        if (huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name)) {
+            free = call;
+            freeRelatedInstrList = relatedMap[call];
+            return;
         }
     }
     assert(false && "Free instruction is not found for memory object");
@@ -166,24 +301,14 @@ void MemoryObj::retriveFree() {
 
 void MemoryObj::retriveMemcpy() {
     assert(malloc && target && "Malloc and target should not be empty when retriving cudaMemcpy");
-    Value *ans = target;
-    for (auto user : target->users()) {
-        if (auto bitcast = dyn_cast<BitCastInst>(user)) {
-            for (auto bitcast_user : bitcast->users()) {
-                if (auto load = dyn_cast<LoadInst>(bitcast_user)) {
-                    for (auto load_user : load->users()) {
-                        if (auto call = dyn_cast<CallInst>(load_user)) {
-                            auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                            if (name == "cudaMemcpy" || name == "cudaMemcpyAsync") {
-                                memcpyList.push_back(call);
-                                memcpyRelatedInstrMap[call].push_back(bitcast);
-                                memcpyRelatedInstrMap[call].push_back(load);
-                                memcpyRelatedInstrMap[call].push_back(call);
-                            }
-                        }
-                    }
-                }
-            }
+    SmallVector<CallInst *> relatedCalls;
+    std::unordered_map<CallInst *, SmallVector<Instruction *>> relatedMap;
+    collectTargetRelatedRuntimeCalls(target, relatedCalls, relatedMap);
+    for (auto *call : relatedCalls) {
+        auto name = getDemangledName(call->getCalledFunction()->getName().str());
+        if (huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name)) {
+            memcpyList.push_back(call);
+            memcpyRelatedInstrMap[call] = relatedMap[call];
         }
     }
     if (memcpyList.size() == 0) {
@@ -318,7 +443,7 @@ void StreamGraphMemNode::retriveMemcpyKind() {
     assert(call && "Call instruction should not be empty when retriving memcpy kind");
     auto kindArg = dyn_cast<ConstantInt>(call->getArgOperand(3));
     assert(kindArg && "Memcpy kind argument should be a constant integer");
-    memcpyKind = (enum cudaMemcpyKind)kindArg->getZExtValue();
+    memcpyKind = static_cast<int>(kindArg->getZExtValue());
 }
 
 void StreamGraphEdge::setSrc(StreamGraphNode *srcNode) {
@@ -366,7 +491,7 @@ void StreamGraphEdge::retriveCreateInstr() {
     for (auto user : event->users()) {
         if (auto call = dyn_cast<CallInst>(user)) {
             auto name = getDemangledName(call->getCalledFunction()->getName().str());
-            if (name == "cudaEventCreate") {
+            if (huntktm::isCudaEventCreateLike(name)) {
                 createCall = call;
                 // dbgs() << "edge event retriveCreateInstr: " << *call << "\n";
                 return;
@@ -386,7 +511,7 @@ void StreamGraphEdge::retriveRecordInstr() {
             for (auto load_user : load->users()) {
                 if (auto call = dyn_cast<CallInst>(load_user)) {
                     auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                    if (name == "cudaEventRecord") {
+                    if (huntktm::isCudaEventRecordLike(name)) {
                         // dbgs() << "edge event retriveRecordInstr: " << *call << "\n";
                         recordRelatedInstrList.push_back(load);
                         assert(isa<LoadInst>(call->getArgOperand(1)));
@@ -412,7 +537,7 @@ void StreamGraphEdge::retriveWaitInstr() {
             for (auto load_user : load->users()) {
                 if (auto call = dyn_cast<CallInst>(load_user)) {
                     auto name = getDemangledName(call->getCalledFunction()->getName().str());
-                    if (name == "cudaStreamWaitEvent") {
+                    if (huntktm::isCudaStreamWaitEventLike(name)) {
                         assert(isa<LoadInst>(call->getArgOperand(0)));
                         waitRelatedInstrList.push_back(dyn_cast<LoadInst>(call->getArgOperand(0)));
                         waitRelatedInstrList.push_back(load);
@@ -654,10 +779,10 @@ void StreamGraph::deleteEdgeIfRedundant(StreamGraphEdge *edge) {
         assert(edge->createCall != nullptr && "createCall should not be nullptr");
         edge->createCall->eraseFromParent();
         edge->event->eraseFromParent();
-        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
             if (*iter == edge->createCall) {
-                associatedResult->cudaEventCreateCalls.erase(iter);
+                associatedResult->hcEventCreateCalls.erase(iter);
                 break;
             }
         }
@@ -734,10 +859,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
             assert(edge->createCall != nullptr && "createCall should not be nullptr");
             if (edge->createCall->getParent() != nullptr) {
                 edge->createCall->eraseFromParent();
-                for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                    iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                    iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                     if (*iter == edge->createCall) {
-                        associatedResult->cudaEventCreateCalls.erase(iter);
+                        associatedResult->hcEventCreateCalls.erase(iter);
                         break;
                     }
                 }
@@ -798,10 +923,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
                         edge->waitRelatedInstrList.clear();
                         edge->event->eraseFromParent();
                         edge->createCall->eraseFromParent();
-                        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                             if (*iter == edge->createCall) {
-                                associatedResult->cudaEventCreateCalls.erase(iter);
+                                associatedResult->hcEventCreateCalls.erase(iter);
                                 break;
                             }
                         }
@@ -851,10 +976,10 @@ void StreamGraph::moveNodeBefore(StreamGraphNode *toMoveNode, StreamGraphNode *d
             edge->waitRelatedInstrList.clear();
             edge->event->eraseFromParent();
             edge->createCall->eraseFromParent();
-            for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+            for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                 if (*iter == edge->createCall) {
-                    associatedResult->cudaEventCreateCalls.erase(iter);
+                    associatedResult->hcEventCreateCalls.erase(iter);
                     break;
                 }
             }
@@ -901,10 +1026,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
             assert(edge->createCall != nullptr && "createCall should not be nullptr");
             if (edge->createCall->getParent() != nullptr) {
                 edge->createCall->eraseFromParent();
-                for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                    iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                    iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                     if (*iter == edge->createCall) {
-                        associatedResult->cudaEventCreateCalls.erase(iter);
+                        associatedResult->hcEventCreateCalls.erase(iter);
                         break;
                     }
                 }
@@ -969,10 +1094,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
                     edge->waitRelatedInstrList.clear();
                     edge->event->eraseFromParent();
                     edge->createCall->eraseFromParent();
-                    for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-                        iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+                    for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+                        iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
                         if (*iter == edge->createCall) {
-                            associatedResult->cudaEventCreateCalls.erase(iter);
+                            associatedResult->hcEventCreateCalls.erase(iter);
                             break;
                         }
                     }
@@ -1018,10 +1143,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
         edge->waitRelatedInstrList.clear();
         edge->event->eraseFromParent();
         edge->createCall->eraseFromParent();
-        for (auto iter = associatedResult->cudaEventCreateCalls.begin(); 
-            iter != associatedResult->cudaEventCreateCalls.end(); iter ++) {
+        for (auto iter = associatedResult->hcEventCreateCalls.begin(); 
+            iter != associatedResult->hcEventCreateCalls.end(); iter ++) {
             if (*iter == edge->createCall) {
-                associatedResult->cudaEventCreateCalls.erase(iter);
+                associatedResult->hcEventCreateCalls.erase(iter);
                 break;
             }
         }
@@ -1031,10 +1156,10 @@ void StreamGraph::moveNodeAfter(StreamGraphNode *toMoveNode, StreamGraphNode *ds
 }
 
 Instruction *TaskAnalyzerPass::loadStreamBefore(GlobalVariable *stream, Instruction *insertPoint, LLVMContext &context) {
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
 
@@ -1053,11 +1178,11 @@ AllocaInst *TaskAnalyzerPass::insertSyncBetween(Instruction *srcInsertPt,
         assert(false && "srcStream and dstStream should not be the same");
     }
 
-    // Create cudaEvent_t
-    StructType *eventStructTy = StructType::getTypeByName(context, "struct.CUevent_st");
-    // struct.CUevent_st is not defined in the program
+    // Create hcEvent_t
+    StructType *eventStructTy = StructType::getTypeByName(context, "struct.hcEvent_st");
+    // struct.hcEvent_st is not defined in the program
     if (eventStructTy == nullptr) {
-        eventStructTy = StructType::create(context, "struct.CUevent_st");
+        eventStructTy = StructType::create(context, "struct.hcEvent_st");
     }
     Type *eventStructPtTy = PointerType::getUnqual(eventStructTy);
     auto eventCreateInsertPoint = srcInsertPt->getFunction()->getEntryBlock().getTerminator();
@@ -1065,29 +1190,29 @@ AllocaInst *TaskAnalyzerPass::insertSyncBetween(Instruction *srcInsertPt,
     builder.SetInsertPoint(eventCreateInsertPoint);
     auto dummyAlloc = builder.CreateAlloca(eventStructPtTy, nullptr, "dummyEventAlloc");
     auto eventAlloc = builder.CreateAlloca(eventStructPtTy, nullptr, "newEventAlloc");
-    auto eventCreate = builder.CreateCall(cudaEventCreateFunc, {eventAlloc}, "newEventCreate");
+    auto eventCreate = builder.CreateCall(hcEventCreateFunc, {eventAlloc}, "newEventCreate");
     // dbgs() << "eventAlloc: " << *eventAlloc << "\n";
     // dbgs() << "eventCreate: " << *eventCreate << "\n";
 
-    // Insert cudaEventRecord after srcInsertPt
-    StructType *streamStructTy = StructType::getTypeByName(context, "struct.CUstream_st");
-    // struct.CUstream_st is not defined in the program
+    // Insert hcEventRecord after srcInsertPt
+    StructType *streamStructTy = StructType::getTypeByName(context, "struct.hcStream_st");
+    // struct.hcStream_st is not defined in the program
     if (streamStructTy == nullptr) {
-        streamStructTy = StructType::create(context, "struct.CUstream_st");
+        streamStructTy = StructType::create(context, "struct.hcStream_st");
     }
     Type *streamStructPtTy = PointerType::getUnqual(streamStructTy);
     builder.SetInsertPoint(srcInsertPt->getNextNonDebugInstruction());
     auto loadEvent = builder.CreateLoad(eventStructPtTy, eventAlloc);
     auto loadStream = builder.CreateLoad(streamStructPtTy, srcStream);
-    auto eventRecord = builder.CreateCall(cudaEventRecordFunc, {loadEvent, loadStream}, "newEventRecord");
+    auto eventRecord = builder.CreateCall(hcEventRecordFunc, {loadEvent, loadStream}, "newEventRecord");
     // dbgs() << "eventRecord: " << *eventRecord << "\n";
 
-    // Insert cudaStreamWaitEvent
+    // Insert hcStreamWaitEvent
     builder.SetInsertPoint(dstInsertPt);
     loadEvent = builder.CreateLoad(eventStructPtTy, eventAlloc);
     loadStream = builder.CreateLoad(streamStructPtTy, dstStream);
     auto constZero = ConstantInt::get(Type::getInt32Ty(context), 0);
-    auto waitEvent = builder.CreateCall(cudaStreamWaitEventFunc, {loadStream, loadEvent, constZero}, "newEventWait");
+    auto waitEvent = builder.CreateCall(hcStreamWaitEventFunc, {loadStream, loadEvent, constZero}, "newEventWait");
     // dbgs() << "waitEvent: " << *waitEvent << "\n";
 
     dummyAlloc->eraseFromParent();
@@ -1118,13 +1243,13 @@ void StreamGraph::printStreamGraph() {
                     const char *kindStr = nullptr;
                     CallInst *memoryCall = nullptr;
                     if (node->call) {
-                        kindStr = (memNode->memcpyKind == cudaMemcpyHostToDevice ? "cudaMemcpyAsync (H2D)" : "cudaMemcpyAsync (D2H)");
-                        memoryCall = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                        kindStr = (memNode->memcpyKind == 1 ? "cudaMemcpyAsync (H2D)" : "cudaMemcpyAsync (D2H)");
+                        memoryCall = (memNode->memcpyKind == 1 ? 
                             memNode->memoryObj->getMalloc() : memNode->memoryObj->getFree());
                     }
                     else {
-                        kindStr = (memNode->memcpyKind == cudaMemcpyHostToDevice ? "cudaMallocAsync" : "cudaFreeAsync");
-                        memoryCall = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                        kindStr = (memNode->memcpyKind == 1 ? "cudaMallocAsync" : "cudaFreeAsync");
+                        memoryCall = (memNode->memcpyKind == 1 ? 
                             memNode->memoryObj->getMalloc() : memNode->memoryObj->getFree());
                     }
                     assert(kindStr && memoryCall);
@@ -1154,51 +1279,119 @@ void StreamGraph::printStreamEdge() {
 }
 
 GlobalVariable *StreamGraph::retriveStream(Value *val) {
-    Instruction *instr = dyn_cast<Instruction>(val);
-    GlobalVariable *stream = nullptr;
-    if (getNumStream() == 0) {
-        return nullptr;
-    }
-    if (instr == nullptr) {
-        assert(false && "GlobalVariable cuStream is not found");
+    if (getNumStream() == 0 || val == nullptr) {
         return nullptr;
     }
 
-    if (auto bitcast = dyn_cast<BitCastInst>(instr)) {
-        instr = dyn_cast<Instruction>(bitcast->getOperand(0));
+    SmallVector<Value *, 8> worklist{val};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *current = worklist.pop_back_val();
+        if (!visited.insert(current).second) {
+            continue;
+        }
+        if (auto *GV = dyn_cast<GlobalVariable>(current)) {
+            return GV;
+        }
+        if (auto *load = dyn_cast<LoadInst>(current)) {
+            worklist.push_back(load->getPointerOperand());
+            continue;
+        }
+        if (auto *bitcast = dyn_cast<BitCastInst>(current)) {
+            worklist.push_back(bitcast->getOperand(0));
+            continue;
+        }
+        if (auto *gep = dyn_cast<GetElementPtrInst>(current)) {
+            worklist.push_back(gep->getPointerOperand());
+            continue;
+        }
+        if (auto *phi = dyn_cast<PHINode>(current)) {
+            for (Value *incoming : phi->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *select = dyn_cast<SelectInst>(current)) {
+            worklist.push_back(select->getTrueValue());
+            worklist.push_back(select->getFalseValue());
+            continue;
+        }
+        if (auto *arg = dyn_cast<Argument>(current)) {
+            for (User *user : arg->users()) {
+                worklist.push_back(cast<Value>(user));
+            }
+            continue;
+        }
+        if (auto *call = dyn_cast<CallInst>(current)) {
+            for (Value *operand : call->args()) {
+                worklist.push_back(operand);
+            }
+            continue;
+        }
+        if (auto *inst = dyn_cast<Instruction>(current)) {
+            for (Value *operand : inst->operands()) {
+                worklist.push_back(operand);
+            }
+        }
     }
-    if (auto load = dyn_cast<LoadInst>(instr)) {
-        stream = dyn_cast<GlobalVariable>(load->getOperand(0));
-    }
-    else {
-        // dbgs() << *instr << "\n";
-        assert(false && "unknown instruction when finding cuStream");
-    }
-    return stream;
+
+    assert(false && "unknown instruction when finding cuStream");
+    return nullptr;
 }
 
 AllocaInst *StreamGraph::retriveEvent(Value *val) {
-    Instruction *instr = dyn_cast<Instruction>(val);
-    AllocaInst *event = nullptr;
-    if (instr == nullptr) {
-        assert(false && "AllocaInst cuEvent is not found");
+    if (val == nullptr) {
         return nullptr;
     }
 
-    if (auto bitcast = dyn_cast<BitCastInst>(instr)) {
-        instr = dyn_cast<Instruction>(bitcast->getOperand(0));
+    SmallVector<Value *, 8> worklist{val};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *current = worklist.pop_back_val();
+        if (!visited.insert(current).second) {
+            continue;
+        }
+        if (auto *alloc = dyn_cast<AllocaInst>(current)) {
+            return alloc;
+        }
+        if (auto *load = dyn_cast<LoadInst>(current)) {
+            worklist.push_back(load->getPointerOperand());
+            continue;
+        }
+        if (auto *bitcast = dyn_cast<BitCastInst>(current)) {
+            worklist.push_back(bitcast->getOperand(0));
+            continue;
+        }
+        if (auto *gep = dyn_cast<GetElementPtrInst>(current)) {
+            worklist.push_back(gep->getPointerOperand());
+            continue;
+        }
+        if (auto *phi = dyn_cast<PHINode>(current)) {
+            for (Value *incoming : phi->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *select = dyn_cast<SelectInst>(current)) {
+            worklist.push_back(select->getTrueValue());
+            worklist.push_back(select->getFalseValue());
+            continue;
+        }
+        if (auto *call = dyn_cast<CallInst>(current)) {
+            for (Value *operand : call->args()) {
+                worklist.push_back(operand);
+            }
+            continue;
+        }
+        if (auto *inst = dyn_cast<Instruction>(current)) {
+            for (Value *operand : inst->operands()) {
+                worklist.push_back(operand);
+            }
+        }
     }
-    if (auto alloc = dyn_cast<AllocaInst>(instr)) {
-        event = alloc;
-    }
-    else if (auto load = dyn_cast<LoadInst>(instr)) {
-        event = dyn_cast<AllocaInst>(load->getOperand(0));
-    }
-    else {
-        // dbgs() << *instr << "\n";
-        assert(false && "unknown instruction when finding cuEvent");
-    }
-    return event;
+
+    assert(false && "unknown instruction when finding cuEvent");
+    return nullptr;
 }
 
 // Generate dot file for stream graph
@@ -1241,11 +1434,11 @@ void StreamGraph::generateStreamGraphDotFile(std::string filename) {
                 std::string memoryOp, deltaMem, color;
                 assert(constSize && "Memory size is not constant");
                 if (call) {
-                    memoryOp = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                    memoryOp = (memNode->memcpyKind == 1 ? 
                         "cudaMemcpyAsync(H2D)" : "cudaMemcpyAsync(D2H)");
                 }
                 else {
-                    memoryOp = (memNode->memcpyKind == cudaMemcpyHostToDevice ? 
+                    memoryOp = (memNode->memcpyKind == 1 ? 
                         "cudaMallocAsync" : "cudaFreeAsync");
                 }
                 if (memNode->memNodeKind == CUDA_MALLOC || memNode->memNodeKind == CUDA_MALLOC_MEMCPY) {
