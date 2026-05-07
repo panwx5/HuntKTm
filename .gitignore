@@ -22,3 +22,8 @@ lib
 data
 result*
 
+
+# Local Metax migration probes
+*.err
+*_probe
+*_vprobe
