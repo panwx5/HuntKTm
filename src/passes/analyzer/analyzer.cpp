@@ -463,7 +463,10 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
 
                         // Collect kernel invoke instruction and its thread size (gridDim and blockDim)
                         CallInst *invokeInstr = dyn_cast<CallInst>(nextInst);
-                        GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(5));
+                        GlobalVariable *stream = nullptr;
+                        if (CI->arg_size() >= 4) {
+                            stream = result.streamGraph.retriveStream(CI->getArgOperand(CI->arg_size() - 1));
+                        }
                         // assert(stream != nullptr && "cuStream is not found when kernel invoke collecting");
                         if (stream != nullptr) {
                             StreamGraphNode *node = new StreamGraphNode(invokeInstr, KERNEL_INVOKE, stream);
@@ -484,7 +487,10 @@ void TaskAnalyzerPass::collectCudaCalls(Module &M) {
                         result.runtimeCalls.push_back(CI);
                     }
                     else if (huntktm::isCudaMemcpyAsyncLike(CI->getCalledFunction()->getName().str())) {
-                        GlobalVariable *stream = result.streamGraph.retriveStream(CI->getArgOperand(4));
+                        GlobalVariable *stream = nullptr;
+                        if (CI->arg_size() >= 5) {
+                            stream = result.streamGraph.retriveStream(CI->getArgOperand(4));
+                        }
                         StreamGraphMemNode *node = new StreamGraphMemNode(CI, stream);
                         result.streamGraph.addNode(node);
                         result.runtimeCalls.push_back(CI);
