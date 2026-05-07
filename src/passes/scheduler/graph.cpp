@@ -444,8 +444,15 @@ namespace graph{
         Value * Int8_Stream_v = builder.CreateBitCast(cur_stream,int8PtrType,"");
         Int8_Stream_v = cur_stream;
         
-        //replace the stream arg in pushCallConfig_Inst
-        PushCallConfig_Inst->setOperand(5,Int8_Stream_v);
+        auto *PushCall = cast<CallInst>(PushCallConfig_Inst);
+        if (PushCall->arg_size() < 4) {
+            errs() << "Invalid __hcPushCallConfiguration signature when setting stream: "
+                   << *PushCall << "\n";
+            exit(1);
+        }
+
+        // __hcPushCallConfiguration(grid, block, shared_mem, stream)
+        PushCall->setArgOperand(3, Int8_Stream_v);
     }
 
     CPUFuncNode::CPUFuncNode(CallInst * ci, Function * cf, bool gpu_f, bool graph_f):FuncNode(ci,cf,gpu_f,graph_f)
