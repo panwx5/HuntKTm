@@ -111,15 +111,13 @@ void Runtime::finalize() {
 
     // Unmap the memory
     if (munmap(static_cast<void*>(comm), comm_size) == -1) {
-        RUNTIME_LOG("munmap error: %s
-", strerror(errno));
+        RUNTIME_LOG("munmap error: %s\n", strerror(errno));
         assert(false && "munmap error");
     }
 
     // Close the file
     if (close(opened_file) == -1) {
-        RUNTIME_LOG("file close error: %s
-", strerror(errno));
+        RUNTIME_LOG("file close error: %s\n", strerror(errno));
         assert(false && "file close error");
     }
 
