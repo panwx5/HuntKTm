@@ -1,0 +1,144 @@
+Cannot find hcSetDevice
+Found kernel function: hcLaunchKernel
+Found kernel function: hcLaunchKernel
+Begin to loop
+Matched target func: main
+Matched candidate func: main
+input_arg no bitcast:   %25 = load ptr, ptr %host_x, align 8
+input_arg container_v:   %host_x = alloca ptr, align 8
+output_arg no bitcast:   %24 = load ptr, ptr %device_x, align 8
+output original_v:   %device_x = alloca ptr, align 8
+input_arg no bitcast:   %28 = load ptr, ptr %host_x, align 8
+input_arg container_v:   %host_x = alloca ptr, align 8
+output_arg no bitcast:   %27 = load ptr, ptr %device_y, align 8
+output original_v:   %device_y = alloca ptr, align 8
+input_arg no bitcast:   %53 = load ptr, ptr %device_res, align 8
+input_arg container_v:   %device_res = alloca ptr, align 8
+output_arg no bitcast:   %52 = load ptr, ptr %host_res, align 8
+output original_v:   %host_res = alloca ptr, align 8
+
+
+This is Seq_Graph for Function main
+KAKA
+head_inst of   %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1) is   %24 = load ptr, ptr %device_x, align 8
+Finish KAKA
+KAKA
+head_inst of   %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1) is   %27 = load ptr, ptr %device_y, align 8
+Finish KAKA
+KAKA
+head_inst of   %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2) is   %52 = load ptr, ptr %host_res, align 8
+Finish KAKA
+<<<<<<<<<<<<<<<<<<<<
+  %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1)
+Input Value:
+  %host_x = alloca ptr, align 8
+Output Value:
+  %device_x = alloca ptr, align 8
+BasicBlock:
+%for.end.split 
+  %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1)
+Input Value:
+  %host_x = alloca ptr, align 8
+Output Value:
+  %device_y = alloca ptr, align 8
+BasicBlock:
+%for.end.split.split 
+  %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2)
+Input Value:
+  %device_res = alloca ptr, align 8
+Output Value:
+  %host_res = alloca ptr, align 8
+BasicBlock:
+%kcall.end43 
+<<<<<<<<<<<<<<<<<<<<
+input_arg no bitcast:   %25 = load ptr, ptr %host_x, align 8
+input_arg container_v:   %host_x = alloca ptr, align 8
+output_arg no bitcast:   %24 = load ptr, ptr %device_x, align 8
+output original_v:   %device_x = alloca ptr, align 8
+input_arg no bitcast:   %28 = load ptr, ptr %host_x, align 8
+input_arg container_v:   %host_x = alloca ptr, align 8
+output_arg no bitcast:   %27 = load ptr, ptr %device_y, align 8
+output original_v:   %device_y = alloca ptr, align 8
+input_arg no bitcast:   %53 = load ptr, ptr %device_res, align 8
+input_arg container_v:   %device_res = alloca ptr, align 8
+output_arg no bitcast:   %52 = load ptr, ptr %host_res, align 8
+output original_v:   %host_res = alloca ptr, align 8
+Dumping pred_map
+Target node: Entry Node
+
+Target node: End Node
+Depends on   %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1)
+Depends on   %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1)
+Depends on   %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2)
+
+Target node:   %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1)
+Depends on Entry_Node
+
+Target node:   %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1)
+Depends on Entry_Node
+
+Target node:   %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2)
+Depends on Entry_Node
+
+Entry Node
+  %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1)
+  %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1)
+  %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2)
+End_Node
+Dump Level Map
+------------------
+Level 0 :
+Entry Node
+Level 1 :
+  %call24 = call i32 @hcMemcpy(ptr noundef %24, ptr noundef %25, i64 noundef %mul23, i32 noundef 1)
+  %call26 = call i32 @hcMemcpy(ptr noundef %27, ptr noundef %28, i64 noundef %mul25, i32 noundef 1)
+  %call44 = call i32 @hcMemcpy(ptr noundef %52, ptr noundef %53, i64 noundef 4, i32 noundef 2)
+Level 2 :
+End Node
+----------------
+**********************
+StreamGraph:
+The 0th Stream:
+  %28 = call i32 @cudaMemcpyAsync(ptr %24, ptr %25, i64 %mul23, i32 1, ptr %27)
+  %33 = call i32 @cudaMemcpyAsync.1(ptr %29, ptr %30, i64 %mul25, i32 1, ptr %32)
+  %59 = call i32 @cudaMemcpyAsync.2(ptr %56, ptr %57, i64 4, i32 2, ptr %58)
+The 1th Stream:
+The 2th Stream:
+The 3th Stream:
+The 4th Stream:
+The 5th Stream:
+The 6th Stream:
+The 7th Stream:
+The 8th Stream:
+The 9th Stream:
+**********************
+**********************
+EventEdge:
+**********************
+Begin to insert Event
+Begin to sync
+opt: /home/zhongda/pwx/HuntKTm/src/passes/analyzer/util.cpp:1201: llvm::GlobalVariable *StreamGraph::retriveStream(llvm::Value *): Assertion `false && "unknown instruction when finding cuStream"' failed.
+PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/ and include the crash backtrace.
+Stack dump:
+0.	Program arguments: /home/zhongda/.local/llvm19/bin/opt -load-pass-plugin /home/zhongda/pwx/HuntKTm/build/src/passes/scheduler/libSchedulerPass.so -load-pass-plugin /home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperMemoryNowrapPass.so -num-stream=10 -use-async-memcpy=true -passes=SchedulerPass,WrapperPass b1_host_only.ll -S -o b1_ms_mem_nowrap.ll
+1.	Running pass "(anonymous namespace)::WrapperPluginPass" on module "b1_host_only.ll"
+ #0 0x00000000024e0a90 llvm::sys::PrintStackTrace(llvm::raw_ostream&, int) (/home/zhongda/.local/llvm19/bin/opt+0x24e0a90)
+ #1 0x00000000024decb0 llvm::sys::RunSignalHandlers() (/home/zhongda/.local/llvm19/bin/opt+0x24decb0)
+ #2 0x00000000024df05c SignalHandler(int) Signals.cpp:0:0
+ #3 0x0000ffffb5c7394c (linux-vdso.so.1+0x94c)
+ #4 0x0000ffffb56c4030 (/usr/lib64/libc.so.6+0x84030)
+ #5 0x0000ffffb567cfbc gsignal (/usr/lib64/libc.so.6+0x3cfbc)
+ #6 0x0000ffffb566ad70 abort (/usr/lib64/libc.so.6+0x2ad70)
+ #7 0x0000ffffb56768d8 (/usr/lib64/libc.so.6+0x368d8)
+ #8 0x0000ffffb567693c (/usr/lib64/libc.so.6+0x3693c)
+ #9 0x0000ffffb54b3ea4 StreamGraph::retriveStream(llvm::Value*) (/home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperMemoryNowrapPass.so+0x173ea4)
+#10 0x0000ffffb545abb8 TaskAnalyzerPass::collectCudaCalls(llvm::Module&) (/home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperMemoryNowrapPass.so+0x11abb8)
+#11 0x0000ffffb545a1c0 TaskAnalyzerPass::runOnModule(llvm::Module&) (/home/zhongda/pwx/HuntKTm/build/src/passes/wrapper/libWrapperMemoryNowrapPass.so+0x11a1c0)
+#12 0x0000ffffb5451248 (anonymous namespace)::WrapperPluginPass::run(llvm::Module&, llvm::AnalysisManager<llvm::Module>&) wrapper_pass.cpp:0:0
+#13 0x0000ffffb5451130 llvm::detail::PassModel<llvm::Module, (anonymous namespace)::WrapperPluginPass, llvm::AnalysisManager<llvm::Module>>::run(llvm::Module&, llvm::AnalysisManager<llvm::Module>&) wrapper_pass.cpp:0:0
+#14 0x0000000002368ec4 llvm::PassManager<llvm::Module, llvm::AnalysisManager<llvm::Module>>::run(llvm::Module&, llvm::AnalysisManager<llvm::Module>&) (/home/zhongda/.local/llvm19/bin/opt+0x2368ec4)
+#15 0x0000000000782064 llvm::runPassPipeline(llvm::StringRef, llvm::Module&, llvm::TargetMachine*, llvm::TargetLibraryInfoImpl*, llvm::ToolOutputFile*, llvm::ToolOutputFile*, llvm::ToolOutputFile*, llvm::StringRef, llvm::ArrayRef<llvm::PassPlugin>, llvm::ArrayRef<std::function<void (llvm::PassBuilder&)>>, llvm::opt_tool::OutputKind, llvm::opt_tool::VerifierKind, bool, bool, bool, bool, bool, bool, bool) (/home/zhongda/.local/llvm19/bin/opt+0x782064)
+#16 0x0000000000777744 optMain (/home/zhongda/.local/llvm19/bin/opt+0x777744)
+#17 0x0000ffffb566b000 (/usr/lib64/libc.so.6+0x2b000)
+#18 0x0000ffffb566b0d8 __libc_start_main (/usr/lib64/libc.so.6+0x2b0d8)
+#19 0x0000000000770730 _start (/home/zhongda/.local/llvm19/bin/opt+0x770730)

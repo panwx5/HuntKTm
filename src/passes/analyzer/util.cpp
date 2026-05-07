@@ -1195,6 +1195,18 @@ GlobalVariable *StreamGraph::retriveStream(Value *val) {
             for (User *user : arg->users()) {
                 worklist.push_back(cast<Value>(user));
             }
+            continue;
+        }
+        if (auto *call = dyn_cast<CallInst>(current)) {
+            for (Value *operand : call->args()) {
+                worklist.push_back(operand);
+            }
+            continue;
+        }
+        if (auto *inst = dyn_cast<Instruction>(current)) {
+            for (Value *operand : inst->operands()) {
+                worklist.push_back(operand);
+            }
         }
     }
 
@@ -1239,6 +1251,17 @@ AllocaInst *StreamGraph::retriveEvent(Value *val) {
             worklist.push_back(select->getTrueValue());
             worklist.push_back(select->getFalseValue());
             continue;
+        }
+        if (auto *call = dyn_cast<CallInst>(current)) {
+            for (Value *operand : call->args()) {
+                worklist.push_back(operand);
+            }
+            continue;
+        }
+        if (auto *inst = dyn_cast<Instruction>(current)) {
+            for (Value *operand : inst->operands()) {
+                worklist.push_back(operand);
+            }
         }
     }
 
