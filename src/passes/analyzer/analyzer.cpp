@@ -1192,99 +1192,91 @@ bool TaskAnalyzerPass::preponeMemoryOperations(MemoryObj *memObj,
     std::map<Instruction *, Instruction *> cloneMap;
     SmallVector<Instruction *> memcpyRelatedInstrList;
     if (D2HMemNode->call) {
-        // dbgs() << "All cudaMemcpyAsync (D2H) related instructions: \n";
-        for (auto instr : D2HMemNode->memoryObj->getMemcpyRelatedInstrList(D2HMemNode->call)) {
-            // dbgs() << *instr << "\n";
-        }
-        // dbgs() << "Moving cudaMemcpyAsync (D2H) related instructions after " << *(finalNode->call) << "\n";
+        auto relatedInstrs = D2HMemNode->memoryObj->getMemcpyRelatedInstrList(D2HMemNode->call);
 
-        for (auto originalInstr : D2HMemNode->memoryObj->getMemcpyRelatedInstrList(D2HMemNode->call)) {
-            // Copy memcpy-related instruction after insert point
-            Instruction *instr = nullptr;
+        for (auto originalInstr : relatedInstrs) {
             if (originalInstr == D2HMemNode->call) {
-                instr = originalInstr;
-                instr->moveBefore(insertPoint);
+                continue;
             }
-            else {
-                instr = originalInstr->clone();
-                cloneMap[originalInstr] = instr;
-                instr->insertBefore(insertPoint);
-                // dbgs() << "D2HMemNode->call: " << *D2HMemNode->call << "\n";
-                // dbgs() << "Clone instruction: " << *originalInstr << " to " << *instr << "\n";
-            }
-            memcpyRelatedInstrList.push_back(instr);
-            // Replace uses of original instruction with cloned instruction
+            Instruction *cloned = originalInstr->clone();
+            cloneMap[originalInstr] = cloned;
+            cloned->insertBefore(insertPoint);
+            memcpyRelatedInstrList.push_back(cloned);
+        }
+
+        for (auto instr : memcpyRelatedInstrList) {
             for (auto &use : instr->operands()) {
                 if (auto *useInst = dyn_cast<Instruction>(use)) {
-                    if (cloneMap.find(useInst) != cloneMap.end()) {
-                        instr->replaceUsesOfWith(useInst, cloneMap[useInst]);
+                    auto mapped = cloneMap.find(useInst);
+                    if (mapped != cloneMap.end()) {
+                        instr->replaceUsesOfWith(useInst, mapped->second);
                     }
                 }
             }
+        }
 
-            // dbgs() << "Before move: " << *instr << "\n";
-            // Set stream for `cudaMemcpyAsync`
-            if (instr == D2HMemNode->call) {
-                auto originalStream = dyn_cast<Instruction>(D2HMemNode->call->getArgOperand(4));
-                assert(originalStream && "Stream for cudaMemcpyAsync is not found");
-                loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
-                D2HMemNode->call->setArgOperand(4, loadStream);
-                // Remember move instruction before insert point after loading stream
-                D2HMemNode->call->moveBefore(insertPoint);
-            }
-            // dbgs() << "Move instruction " << *instr << "\n";
-        }
-    }
-    // Update memcpyRelatedInstr
-    D2HMemNode->memoryObj->memcpyRelatedInstrMap[D2HMemNode->call] = memcpyRelatedInstrList;
-    cloneMap.clear();
-
-    // Moving cudaFree-related instructions of node after the finalNode
-    // dbgs() << "Moving cudaFree related instructions after " << *(finalNode->call) << "\n";
-    DT.recalculate(*(finalInvoke->getInvoke()->getFunction()));
-    SmallVector<Instruction *> freeRelatedInstrList;
-    for (auto originalInstr : memObj->getFreeRelatedInstrList()) {
-        Instruction *instr = nullptr;
-        if (originalInstr == memObj->getFree()) {
-            instr = originalInstr;
-            instr->moveBefore(insertPoint);
-        }
-        else {
-            instr = originalInstr->clone();
-            cloneMap[originalInstr] = instr;
-            instr->insertBefore(insertPoint);
-            // dbgs() << "Clone instruction: " << *originalInstr << " to " << *instr << "\n";
-        }
-        freeRelatedInstrList.push_back(instr);
-        
-        // Replace uses of original instruction with cloned instruction
-        for (auto &use : instr->operands()) {
+        for (auto &use : D2HMemNode->call->operands()) {
             if (auto *useInst = dyn_cast<Instruction>(use)) {
-                if (cloneMap.find(useInst) != cloneMap.end()) {
-                    instr->replaceUsesOfWith(useInst, cloneMap[useInst]);
+                auto mapped = cloneMap.find(useInst);
+                if (mapped != cloneMap.end()) {
+                    D2HMemNode->call->replaceUsesOfWith(useInst, mapped->second);
                 }
             }
         }
 
-        // Replace `cudaFree` with `cudaFreeAsync` and set stream
-        if (instr == memObj->getFree()) {
-            auto free = dyn_cast<CallInst>(instr);
-            SmallVector<Value *> freeAsyncArgs(free->arg_begin(), free->arg_end());
-            freeAsyncArgs.push_back(loadStream);
+        loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
+        D2HMemNode->call->setArgOperand(4, loadStream);
+        D2HMemNode->call->moveBefore(insertPoint);
+        memcpyRelatedInstrList.push_back(D2HMemNode->call);
+    }
+    D2HMemNode->memoryObj->memcpyRelatedInstrMap[D2HMemNode->call] = memcpyRelatedInstrList;
+    cloneMap.clear();
 
-            CallInst *freeAsync = CallInst::Create(hcFreeAsyncFunc, freeAsyncArgs, "", insertPoint);
-            free->replaceAllUsesWith(freeAsync);
-            memObj->setFree(freeAsync);
-            result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), free), result.runtimeCalls.end());
-            result.runtimeCalls.push_back(freeAsync);
-            free->eraseFromParent();
-            // dbgs() << "Insert cudaFreeAsync: " << *freeAsync << "\n";
+    // Moving hcFree-related instructions of node after the finalNode
+    DT.recalculate(*(finalInvoke->getInvoke()->getFunction()));
+    SmallVector<Instruction *> freeRelatedInstrList;
+    for (auto originalInstr : memObj->getFreeRelatedInstrList()) {
+        if (originalInstr == memObj->getFree()) {
+            continue;
         }
-        else  {
-            // dbgs() << "Move instruction " << *instr << "\n";
+        Instruction *cloned = originalInstr->clone();
+        cloneMap[originalInstr] = cloned;
+        cloned->insertBefore(insertPoint);
+        freeRelatedInstrList.push_back(cloned);
+    }
+
+    for (auto instr : freeRelatedInstrList) {
+        for (auto &use : instr->operands()) {
+            if (auto *useInst = dyn_cast<Instruction>(use)) {
+                auto mapped = cloneMap.find(useInst);
+                if (mapped != cloneMap.end()) {
+                    instr->replaceUsesOfWith(useInst, mapped->second);
+                }
+            }
         }
     }
-    // Update freeRelatedInstr
+
+    if (auto free = dyn_cast<CallInst>(memObj->getFree())) {
+        SmallVector<Value *> freeAsyncArgs(free->arg_begin(), free->arg_end());
+        for (auto &arg : freeAsyncArgs) {
+            if (auto *argInst = dyn_cast<Instruction>(arg)) {
+                auto mapped = cloneMap.find(argInst);
+                if (mapped != cloneMap.end()) {
+                    arg = mapped->second;
+                }
+            }
+        }
+        loadStream = loadStreamBefore(D2HMemNode->stream, insertPoint, M.getContext());
+        freeAsyncArgs.push_back(loadStream);
+
+        CallInst *freeAsync = CallInst::Create(hcFreeAsyncFunc, freeAsyncArgs, , insertPoint);
+        free->replaceAllUsesWith(freeAsync);
+        memObj->setFree(freeAsync);
+        result.runtimeCalls.erase(std::remove(result.runtimeCalls.begin(), result.runtimeCalls.end(), free), result.runtimeCalls.end());
+        result.runtimeCalls.push_back(freeAsync);
+        free->eraseFromParent();
+        freeRelatedInstrList.push_back(freeAsync);
+    }
     memObj->freeRelatedInstrList = freeRelatedInstrList;
 
     // Remove redundant edges after moving D2HMemNode
