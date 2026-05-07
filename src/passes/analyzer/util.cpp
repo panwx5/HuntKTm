@@ -1154,51 +1154,96 @@ void StreamGraph::printStreamEdge() {
 }
 
 GlobalVariable *StreamGraph::retriveStream(Value *val) {
-    Instruction *instr = dyn_cast<Instruction>(val);
-    GlobalVariable *stream = nullptr;
-    if (getNumStream() == 0) {
-        return nullptr;
-    }
-    if (instr == nullptr) {
-        assert(false && "GlobalVariable cuStream is not found");
+    if (getNumStream() == 0 || val == nullptr) {
         return nullptr;
     }
 
-    if (auto bitcast = dyn_cast<BitCastInst>(instr)) {
-        instr = dyn_cast<Instruction>(bitcast->getOperand(0));
+    SmallVector<Value *, 8> worklist{val};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *current = worklist.pop_back_val();
+        if (!visited.insert(current).second) {
+            continue;
+        }
+        if (auto *GV = dyn_cast<GlobalVariable>(current)) {
+            return GV;
+        }
+        if (auto *load = dyn_cast<LoadInst>(current)) {
+            worklist.push_back(load->getPointerOperand());
+            continue;
+        }
+        if (auto *bitcast = dyn_cast<BitCastInst>(current)) {
+            worklist.push_back(bitcast->getOperand(0));
+            continue;
+        }
+        if (auto *gep = dyn_cast<GetElementPtrInst>(current)) {
+            worklist.push_back(gep->getPointerOperand());
+            continue;
+        }
+        if (auto *phi = dyn_cast<PHINode>(current)) {
+            for (Value *incoming : phi->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *select = dyn_cast<SelectInst>(current)) {
+            worklist.push_back(select->getTrueValue());
+            worklist.push_back(select->getFalseValue());
+            continue;
+        }
+        if (auto *arg = dyn_cast<Argument>(current)) {
+            for (User *user : arg->users()) {
+                worklist.push_back(cast<Value>(user));
+            }
+        }
     }
-    if (auto load = dyn_cast<LoadInst>(instr)) {
-        stream = dyn_cast<GlobalVariable>(load->getOperand(0));
-    }
-    else {
-        // dbgs() << *instr << "\n";
-        assert(false && "unknown instruction when finding cuStream");
-    }
-    return stream;
+
+    assert(false && "unknown instruction when finding cuStream");
+    return nullptr;
 }
 
 AllocaInst *StreamGraph::retriveEvent(Value *val) {
-    Instruction *instr = dyn_cast<Instruction>(val);
-    AllocaInst *event = nullptr;
-    if (instr == nullptr) {
-        assert(false && "AllocaInst cuEvent is not found");
+    if (val == nullptr) {
         return nullptr;
     }
 
-    if (auto bitcast = dyn_cast<BitCastInst>(instr)) {
-        instr = dyn_cast<Instruction>(bitcast->getOperand(0));
+    SmallVector<Value *, 8> worklist{val};
+    SmallPtrSet<Value *, 16> visited;
+    while (!worklist.empty()) {
+        Value *current = worklist.pop_back_val();
+        if (!visited.insert(current).second) {
+            continue;
+        }
+        if (auto *alloc = dyn_cast<AllocaInst>(current)) {
+            return alloc;
+        }
+        if (auto *load = dyn_cast<LoadInst>(current)) {
+            worklist.push_back(load->getPointerOperand());
+            continue;
+        }
+        if (auto *bitcast = dyn_cast<BitCastInst>(current)) {
+            worklist.push_back(bitcast->getOperand(0));
+            continue;
+        }
+        if (auto *gep = dyn_cast<GetElementPtrInst>(current)) {
+            worklist.push_back(gep->getPointerOperand());
+            continue;
+        }
+        if (auto *phi = dyn_cast<PHINode>(current)) {
+            for (Value *incoming : phi->incoming_values()) {
+                worklist.push_back(incoming);
+            }
+            continue;
+        }
+        if (auto *select = dyn_cast<SelectInst>(current)) {
+            worklist.push_back(select->getTrueValue());
+            worklist.push_back(select->getFalseValue());
+            continue;
+        }
     }
-    if (auto alloc = dyn_cast<AllocaInst>(instr)) {
-        event = alloc;
-    }
-    else if (auto load = dyn_cast<LoadInst>(instr)) {
-        event = dyn_cast<AllocaInst>(load->getOperand(0));
-    }
-    else {
-        // dbgs() << *instr << "\n";
-        assert(false && "unknown instruction when finding cuEvent");
-    }
-    return event;
+
+    assert(false && "unknown instruction when finding cuEvent");
+    return nullptr;
 }
 
 // Generate dot file for stream graph
