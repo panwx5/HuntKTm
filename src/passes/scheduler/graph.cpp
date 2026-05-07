@@ -780,7 +780,7 @@ namespace graph{
         
         if(!MemcpyAsyncFunc)
         {
-            MemcpyAsyncFunc = Function::Create(MemcpyAsync_i32_FuncType,Function::ExternalLinkage,"cudaMemcpyAsync",M);
+            MemcpyAsyncFunc = Function::Create(MemcpyAsync_i32_FuncType,Function::ExternalLinkage,"hcMemcpyAsync",M);
         }
 
         Value * ret_v = builder.CreateCall(i32_FuncType,MemcpyAsyncFunc,ArrayRef<Value *>(args));
