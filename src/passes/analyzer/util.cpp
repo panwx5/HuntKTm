@@ -167,52 +167,6 @@ void collectTargetRelatedRuntimeCalls(
         }
     }
 }
-    SmallVectorImpl<CallInst *> &calls,
-    std::unordered_map<CallInst *, SmallVector<Instruction *>> &relatedMap) {
-    SmallVector<Value *, 16> worklist{target};
-    SmallPtrSet<Value *, 32> visited;
-    while (!worklist.empty()) {
-        Value *cur = worklist.pop_back_val();
-        if (cur == nullptr || !visited.insert(cur).second) {
-            continue;
-        }
-        for (User *user : cur->users()) {
-            if (auto *CI = dyn_cast<CallInst>(user)) {
-                Function *called = CI->getCalledFunction();
-                if (called == nullptr || relatedMap.count(CI) != 0) {
-                    continue;
-                }
-                auto name = getDemangledName(called->getName().str());
-                const bool isFreeLike = huntktm::isCudaFreeLike(name) || huntktm::isCudaFreeAsyncLike(name);
-                const bool isMemcpyLike = huntktm::isCudaMemcpyLike(name) || huntktm::isCudaMemcpyAsyncLike(name);
-                if (!isFreeLike && !isMemcpyLike) {
-                    continue;
-                }
-                SmallVector<Instruction *> related;
-                bool matched = false;
-                if (CI->arg_size() >= 1) {
-                    matched |= argumentReferencesTarget(CI->getArgOperand(0), target, related);
-                }
-                if (isMemcpyLike && CI->arg_size() >= 2) {
-                    matched |= argumentReferencesTarget(CI->getArgOperand(1), target, related);
-                }
-                if (matched) {
-                    appendUniqueInstruction(related, CI);
-                    calls.push_back(CI);
-                    relatedMap[CI] = related;
-                }
-                continue;
-            }
-            if (auto *I = dyn_cast<Instruction>(user)) {
-                if (isa<BitCastInst>(I) || isa<AddrSpaceCastInst>(I) || isa<GetElementPtrInst>(I) ||
-                    isa<LoadInst>(I) || isa<SelectInst>(I) || isa<PHINode>(I)) {
-                    worklist.push_back(I);
-                }
-            }
-        }
-    }
-}
-
 } // namespace
 
 void Dim::retriveCtor() {
