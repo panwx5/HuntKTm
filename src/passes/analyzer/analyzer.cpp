@@ -1411,7 +1411,8 @@ bool TaskAnalyzerPass::insertMemoryRequirement(Module &M) {
     }
     // dbgs() << "Insert point: " << *insertPoint << "\n";
 
-    LoopInfo &LI = getAnalysis<LoopInfoWrapperPass>(*(insertPoint->getFunction())).getLoopInfo();
+    LoopInfo LI;
+    LI.analyze(DT);
     
     bool isInLoop = (LI.getLoopFor(insertPoint->getParent()) != nullptr);
     if (isInLoop) {
