@@ -204,7 +204,11 @@ void *Runtime::get_real_addr(void *addr) {
         else {
             auto it = fake_addr_size_map.upper_bound(addr);
             --it;
-            void *base = fake_addr_real_addr_map[it->first];
+            auto mapped = fake_addr_real_addr_map.find(it->first);
+            if (mapped == fake_addr_real_addr_map.end()) {
+                return addr;
+            }
+            void *base = mapped->second;
             uint64_t offset = (uint64_t)addr - (uint64_t)it->first;
             // RUNTIME_LOG("Replace fake addr %p with real addr in region %p", addr, (void *)((uint64_t)base + offset));
             return (void *)((uint64_t)base + offset);
