@@ -28,3 +28,11 @@ result*
 *_probe
 *_vprobe
 *.hcfb
+
+# Generated benchmark binaries and device objects
+*_nowrap
+*_ms
+*_ms_mem
+*_ms_nowrap
+*_ms_mem_nowrap
+*_device.o
